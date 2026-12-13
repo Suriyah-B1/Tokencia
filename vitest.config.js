@@ -2,7 +2,7 @@ const { defineConfig } = require('vitest/config');
 
 module.exports = defineConfig({
   test: {
-    include: ['scripts/agent/config-runtime.test.js'],
+    include: ['scripts/agent/config-runtime.test.js', 'scripts/dependency-index/**/*.test.ts'],
     environment: 'node',
     coverage: {
       provider: 'v8',
