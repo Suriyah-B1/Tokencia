@@ -1,3 +1,4 @@
+// @ts-ignore
 import Database = require('better-sqlite3');
 import { performance } from 'node:perf_hooks';
 

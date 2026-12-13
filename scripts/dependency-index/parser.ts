@@ -454,7 +454,7 @@ function queryMatches(
     query = getCachedQuery(language, querySource);
     profilePattern('queryCompile', querySource, performance.now() - compileStart);
     const executeStart = performance.now();
-    const matches = query.matches(root);
+    const matches = query!.matches(root);
     profilePattern('queryMatches', querySource, performance.now() - executeStart);
     return matches;
   } catch (error) {
@@ -478,7 +478,7 @@ function queryCaptures(
     query = getCachedQuery(language, querySource);
     profilePattern('queryCompile', querySource, performance.now() - compileStart);
     const executeStart = performance.now();
-    const captures = query.captures(root);
+    const captures = query!.captures(root);
     profilePattern('queryCaptures', querySource, performance.now() - executeStart);
     return captures;
   } catch (error) {
