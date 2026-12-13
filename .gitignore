@@ -4,6 +4,7 @@ workspaces/
 logs/
 .expo/
 dist/
+coverage/
 npm-debug.*
 *.jks
 *.p8

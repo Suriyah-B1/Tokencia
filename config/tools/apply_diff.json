@@ -1,0 +1,15 @@
+{
+  "name": "apply_diff",
+  "description": "Apply a unified diff to one existing file. Use for several separate hunks in one file. Each hunk starts with @@ and has 3 lines of unchanged context. Do not use to create, delete or rename files. Returns error STALE_FILE if base_hash does not match current content; re-read the file and retry. Returns NO_MATCH if a hunk's context does not apply.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": {"type": "string", "minLength": 1, "maxLength": 240, "description": "Project-relative POSIX path, e.g. app/(tabs)/index.tsx"},
+      "base_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Hash from the last read_file of this file."},
+      "diff": {"type": "string", "minLength": 1, "maxLength": 40000, "description": "Unified diff hunks for this file only."}
+    },
+    "required": ["path", "base_hash", "diff"],
+    "additionalProperties": false
+  },
+  "x-runtime": {"kind": "write", "parallel_safe": false, "idempotent": false}
+}

@@ -1,1 +1,59 @@
-{}
+{
+  "version": 1,
+  "stream": {
+    "format": "ndjson",
+    "frame_by": "json_object_boundaries",
+    "string_and_escape_aware": true,
+    "max_object_bytes": 262144,
+    "emit_ui_progress_from_partial": true,
+    "execute_from_partial": false
+  },
+  "safe_repairs": [
+    "strip_utf8_bom",
+    "ignore_markdown_fence_lines",
+    "ignore_text_outside_objects",
+    "split_concatenated_objects",
+    "unwrap_top_level_array",
+    "remove_trailing_commas_outside_strings",
+    "escape_raw_control_chars_in_strings"
+  ],
+  "forbidden_repairs": [
+    "close_unterminated_string",
+    "auto_close_truncated_write_call",
+    "guess_missing_required_fields",
+    "convert_single_quotes",
+    "unescape_or_reescape_file_content",
+    "fuzzy_match_tool_names"
+  ],
+  "validation": {
+    "order": ["json_parse", "envelope_schema", "known_tool", "args_schema", "policy"],
+    "unknown_line_type": "ignore_and_log",
+    "unknown_arg": "reject_call",
+    "type_coercion": {
+      "numeric_string_to_integer": true,
+      "string_boolean_to_boolean": true
+    },
+    "duplicate_id_same_args": "skip",
+    "duplicate_id_different_args": "reject_call"
+  },
+  "truncation": {
+    "detect": ["eof_inside_object", "stop_reason_max_tokens", "missing_terminator"],
+    "incomplete_call": "discard",
+    "completed_calls": "keep_staged",
+    "max_continuations": 2,
+    "continuation_prompt": "Output stopped. Calls {applied_ids} are applied. Re-emit call {next_id} in full and then the remaining calls. If it is a large file, split it into smaller modules."
+  },
+  "malformed": {
+    "action": "discard_object_and_resync",
+    "resync_at": "newline_followed_by_{\"type\":",
+    "max_model_repairs": 2,
+    "repair_prompt": "Line {line_no} was invalid: {error}. Re-emit only that call as one JSON line.",
+    "abort_after_consecutive_bad_objects": 3
+  },
+  "missing_terminator": {
+    "if_stop_reason": "end_turn",
+    "and_last_object_valid": true,
+    "action": "infer_await_results_if_pending_reads_else_verify_then_done"
+  },
+  "telemetry": ["repair_type", "tool", "bytes", "model_id", "finish_reason"]
+}

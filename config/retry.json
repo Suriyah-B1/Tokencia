@@ -1,1 +1,57 @@
-{}
+{
+  "version": 1,
+  "execution": {
+    "order": "as_emitted",
+    "reads_parallel": true,
+    "max_parallel_reads": 6,
+    "writes_and_exec_serial": true,
+    "barrier_before_exec": true,
+    "execute_each_call_when_fully_parsed_and_valid": true,
+    "commit": "see diff-strategy.transaction",
+    "dedupe_by": ["turn_id", "call_id", "args_hash"]
+  },
+  "on_failure": {
+    "write_call": "skip_dependents_continue_independent",
+    "install": "hold_files_importing_package",
+    "read": "report_and_continue",
+    "blocked": "no_retry_inform_user",
+    "queued_package": "continue_without_package"
+  },
+  "llm_transport": {
+    "max_retries": 4,
+    "backoff": { "type": "exponential_full_jitter", "base_ms": 1000, "max_ms": 30000 },
+    "retry_on": [408, 409, 429, 500, 502, 503, 504, 529, "network_error", "stream_disconnect"],
+    "honor_retry_after": true,
+    "never_retry": [400, 401, 403, 404, 413],
+    "on_413_or_context_error": "apply_context_budget_then_retry_once",
+    "stream_idle_timeout_ms": 45000,
+    "on_resume": "keep_applied_staged_calls_and_tell_model_their_ids"
+  },
+  "tool_retries": {
+    "read": { "max": 2, "base_ms": 250 },
+    "write": { "max": 0 },
+    "install": { "max": 2, "base_ms": 3000, "only_on": ["network", "timeout", "registry_5xx"] },
+    "script": { "max": 1, "only_on": ["timeout"] }
+  },
+  "model_repair": {
+    "max_attempts_per_error": 2,
+    "max_verification_rounds": 3,
+    "max_model_turns_per_request": 12,
+    "error_payload_max_tokens": 2000
+  },
+  "loop_detection": {
+    "identical_failed_call_limit": 2,
+    "same_file_write_limit": 5,
+    "same_diagnostic_rounds": 2,
+    "action": "stop_and_ask_user"
+  },
+  "budgets": {
+    "max_wall_clock_ms": 600000,
+    "max_output_tokens_per_request": 100000
+  },
+  "final_failure": {
+    "rollback_staged_if_typecheck_new_errors": true,
+    "compare_against_baseline_errors": true,
+    "offer_keep_or_discard": true
+  }
+}

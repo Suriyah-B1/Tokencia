@@ -1,0 +1,16 @@
+{
+  "name": "create_file",
+  "description": "Write a complete file. Use for new files, or with overwrite=true when most of an existing file changes. Do not use for small edits (edit_file) or multi-hunk edits (apply_diff). Content must be the entire file with no placeholders. With overwrite=false, errors FILE_EXISTS if the path already exists. With overwrite=true, errors STALE_FILE if base_hash is missing or does not match current content.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": {"type": "string", "minLength": 1, "maxLength": 240, "description": "Project-relative POSIX path, e.g. app/(tabs)/index.tsx"},
+      "content": {"type": "string", "maxLength": 60000},
+      "overwrite": {"type": "boolean", "default": false},
+      "base_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Required when overwrite=true."}
+    },
+    "required": ["path", "content"],
+    "additionalProperties": false
+  },
+  "x-runtime": {"kind": "write", "parallel_safe": false, "idempotent": false}
+}

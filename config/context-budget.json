@@ -1,1 +1,102 @@
-{}
+{
+  "version": 1,
+  "window_tokens": 128000,
+  "reserved_output_tokens": 24000,
+  "safety_margin_tokens": 4000,
+  "max_input_tokens": 100000,
+  "allocation": {
+    "system_prompt": 4000,
+    "tool_schemas": 4000,
+    "project_summary_and_tree": 4000,
+    "user_request": 4000,
+    "files": 52000,
+    "history": 24000,
+    "tool_results": 8000
+  },
+  "borrowing": {
+    "allow_unused_to": [
+      "files",
+      "history",
+      "tool_results"
+    ]
+  },
+  "counting": {
+    "method": "model_tokenizer",
+    "fallback_chars_per_token": 3.2
+  },
+  "compaction": {
+    "trigger_at_tokens": 85000,
+    "target_tokens": 70000
+  },
+  "never_drop": [
+    "system_prompt",
+    "tool_schemas",
+    "latest_user_request",
+    "unresolved_errors",
+    "files_being_edited",
+    "pending_tool_call_result_pairs"
+  ],
+  "drop_order": [
+    {
+      "step": 1,
+      "action": "dedupe_file_versions_keep_latest"
+    },
+    {
+      "step": 2,
+      "action": "replace_old_write_args_with_path_and_hash_stub"
+    },
+    {
+      "step": 3,
+      "action": "truncate_old_tool_and_npm_output",
+      "keep_head_lines": 20,
+      "keep_tail_lines": 40,
+      "older_than_turns": 2
+    },
+    {
+      "step": 4,
+      "action": "downgrade_low_score_files_to_outline",
+      "lowest_first": true
+    },
+    {
+      "step": 5,
+      "action": "drop_outline_files",
+      "lowest_first": true
+    },
+    {
+      "step": 6,
+      "action": "summarize_history",
+      "keep_recent_turns": 6,
+      "summary_max_tokens": 2000,
+      "preserve": [
+        "requirements",
+        "user_preferences",
+        "decisions",
+        "rejected_approaches",
+        "open_tasks",
+        "queued_packages"
+      ]
+    },
+    {
+      "step": 7,
+      "action": "collapse_file_tree",
+      "max_tokens": 1500
+    },
+    {
+      "step": 8,
+      "action": "reduce_recent_turns",
+      "keep_recent_turns": 2
+    }
+  ],
+  "large_items": {
+    "file_over_tokens": 8000,
+    "file_action": "outline_plus_relevant_ranges",
+    "user_paste_over_tokens": 4000,
+    "paste_action": "keep_head_tail_and_save_full_as_attachment",
+    "log_action": "keep_first_error_and_tail"
+  },
+  "truncation_marker": "[truncated: {what}, {tokens} tokens; use read_file or search to retrieve]",
+  "after_compaction": {
+    "editing_outlined_file_requires_read": true
+  },
+  "still_over": "fail_with_message_ask_user_to_narrow_request"
+}

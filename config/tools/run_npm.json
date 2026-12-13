@@ -1,0 +1,16 @@
+{
+  "name": "run_npm",
+  "description": "Run an approved package or project operation. install/uninstall need packages (names only, no versions or flags). typecheck after writing code; lint and test if configured; expo_check to verify SDK-compatible versions; doctor when config or native dependencies look wrong; build to verify the app compiles (may be slow — use sparingly). Install before importing. A result of status=queued means the package is NOT available yet: do not import it, tell the user approval is pending. Errors INSTALL_FAILED, BLOCKED (policy), and TIMEOUT must be inspected before retrying.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {"type": "string", "enum": ["install", "uninstall", "typecheck", "lint", "test", "expo_check", "doctor", "build"]},
+      "packages": {"type": "array", "maxItems": 10, "items": {"type": "string", "pattern": "^(@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$"}},
+      "dev": {"type": "boolean", "default": false},
+      "reason": {"type": "string", "maxLength": 200}
+    },
+    "required": ["action"],
+    "additionalProperties": false
+  },
+  "x-runtime": {"kind": "exec", "parallel_safe": false, "idempotent": false, "policy": "config/npm-policy.json"}
+}

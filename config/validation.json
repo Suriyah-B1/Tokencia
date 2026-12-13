@@ -1,1 +1,111 @@
-{}
+{
+  "version": 1,
+  "path_rules": {
+    "normalize": true,
+    "reject_absolute": true,
+    "reject_parent_segments": true,
+    "reject_symlinks": true,
+    "reject_case_collisions": true,
+    "reject_null_and_control_chars": true,
+    "max_path_length": 240,
+    "max_depth": 10,
+    "precedence": ["blocked", "read_only", "review_required", "allowed", "default_deny"]
+  },
+  "allowed_write": [
+    "app/**",
+    "src/**",
+    "components/**",
+    "hooks/**",
+    "lib/**",
+    "services/**",
+    "store/**",
+    "utils/**",
+    "constants/**",
+    "types/**",
+    "assets/**/*.{json,svg}",
+    "__tests__/**",
+    "app.json",
+    "README.md"
+  ],
+  "read_only": [
+    "package.json",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "expo-env.d.ts"
+  ],
+  "review_required": [
+    "app.config.{js,ts}",
+    "babel.config.js",
+    "metro.config.js",
+    "tsconfig.json",
+    "eas.json",
+    "plugins/**"
+  ],
+  "blocked": [
+    "**/.env*",
+    ".git/**",
+    "node_modules/**",
+    "ios/**",
+    "android/**",
+    ".expo/**",
+    "**/*.{pem,p8,p12,key,jks,keystore,mobileprovision}",
+    "google-services.json",
+    "GoogleService-Info.plist",
+    ".npmrc"
+  ],
+  "extensions_allowed": [".ts", ".tsx", ".js", ".jsx", ".json", ".md", ".svg", ".css"],
+  "blocked_operations": [
+    "delete_file",
+    "rename_file",
+    "delete_directory",
+    "chmod",
+    "shell_exec",
+    "network_from_file_tool"
+  ],
+  "size_limits": {
+    "max_file_bytes": 200000,
+    "max_create_content_chars": 60000,
+    "warn_file_lines": 300,
+    "max_tool_calls_per_turn": 40,
+    "max_files_written_per_turn": 25,
+    "max_total_write_bytes_per_turn": 600000
+  },
+  "destructive_change_guard": {
+    "apply_to": "existing_files",
+    "min_original_lines": 40,
+    "require_confirmation_if_removed_ratio_over": 0.6,
+    "require_confirmation_if_emptied": true
+  },
+  "content_rules": [
+    { "id": "private_key", "severity": "block", "regex": "-----BEGIN [A-Z ]*PRIVATE KEY-----" },
+    { "id": "provider_secret", "severity": "block", "regex": "\\b(sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,})" },
+    { "id": "public_env_secret", "severity": "block", "regex": "EXPO_PUBLIC_[A-Z0-9_]*(SECRET|PRIVATE|SERVICE_ROLE)" },
+    { "id": "dynamic_eval", "severity": "block", "regex": "\\beval\\s*\\(|new\\s+Function\\s*\\(" },
+    { "id": "placeholder", "severity": "reject_retry", "regex": "(//|/\\*)\\s*(\\.\\.\\.\\s*)?(rest of|existing|remaining)\\b[^\\n]*(code|unchanged|here)" },
+    { "id": "cleartext_http", "severity": "warn", "regex": "http://(?!localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2|www\\.w3\\.org)" },
+    { "id": "removed_api", "severity": "reject_retry", "regex": "from\\s+['\"](expo-av|react-native/Libraries/[^'\"]+|@react-navigation/[^'\"]+)['\"]" }
+  ],
+  "post_write_checks": [
+    "json_parse",
+    "ts_syntax_parse",
+    "imports_resolve",
+    "dependencies_declared",
+    "route_files_have_default_export"
+  ],
+  "app_json_protected_keys": [
+    "expo.owner",
+    "expo.slug",
+    "expo.ios.bundleIdentifier",
+    "expo.android.package",
+    "expo.extra.eas",
+    "expo.updates"
+  ],
+  "on_violation": {
+    "block": "reject_and_report",
+    "reject_retry": "return_error_to_model",
+    "review_required": "hold_for_user_approval",
+    "warn": "apply_and_surface"
+  }
+}

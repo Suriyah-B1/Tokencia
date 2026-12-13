@@ -1,1 +1,84 @@
-{}
+{
+  "version": 1,
+  "decision_order": ["blocked", "requires_approval", "auto_install", "default"],
+  "default": "queue_for_approval",
+  "auto_install": [
+    "expo-router", "expo-image", "expo-audio", "expo-video", "expo-file-system", 
+    "expo-sqlite", "expo-secure-store", "expo-haptics", "expo-linear-gradient", 
+    "expo-blur", "expo-font", "expo-splash-screen", "expo-status-bar", 
+    "expo-constants", "expo-linking", "expo-symbols", "expo-clipboard", 
+    "@expo/vector-icons", "react-native-reanimated", "react-native-worklets", 
+    "react-native-gesture-handler", "react-native-safe-area-context", 
+    "react-native-screens", "react-native-svg", "@react-native-async-storage/async-storage", 
+    "@react-native-community/datetimepicker", "@shopify/flash-list", 
+    "zustand", "@tanstack/react-query", "zod", "date-fns", "react-hook-form"
+  ],
+  "requires_approval": [
+    "expo-camera", "expo-image-picker", "expo-location", "expo-notifications", 
+    "expo-contacts", "expo-calendar", "react-native-maps", "nativewind", 
+    "tailwindcss", "@supabase/supabase-js", "firebase", "react-native-purchases", 
+    "@stripe/stripe-react-native"
+  ],
+  "blocked": {
+    "expo-av": "Use expo-audio or expo-video.",
+    "react-native-vector-icons": "Use the project's Expo icon set.",
+    "@react-navigation/native": "Use expo-router.",
+    "request": "Deprecated. Use fetch.",
+    "moment": "Use date-fns."
+  },
+  "install": {
+    "runtime_command": "npx expo install",
+    "dev_command": "npm install --save-dev --save-exact",
+    "package_manager": "npm",
+    "ignore_scripts": true,
+    "lockfile_required": true,
+    "serialize": true,
+    "timeout_ms": 180000
+  },
+  "versioning": {
+    "model_may_specify_version": false,
+    "expo_managed": "sdk_compatible_via_expo_install",
+    "other": "save_exact",
+    "min_release_age_days": 14,
+    "prerelease": false,
+    "never_change_without_approval": ["expo", "react", "react-native"]
+  },
+  "vetting": {
+    "registry": "https://registry.npmjs.org",
+    "reject_git_url_file_specs": true,
+    "reject_deprecated": true,
+    "queue_if_native_code_unsupported_by_preview": true,
+    "queue_if_weekly_downloads_below": 10000,
+    "block_typosquat_edit_distance": 1
+  },
+  "limits": {
+    "max_packages_per_call": 10,
+    "max_new_packages_per_turn": 8,
+    "max_total_dependencies": 80
+  },
+  "scripts": {
+    "typecheck": "npx tsc --noEmit",
+    "lint": "npx expo lint",
+    "test": "npm test -- --ci --watchAll=false",
+    "expo_check": "npx expo install --check",
+    "doctor": "npx expo-doctor",
+    "build": "npx expo export --platform all"
+  },
+  "sandbox": {
+    "isolated_container": true,
+    "run_as_non_root": true,
+    "network_allow": ["registry.npmjs.org", "api.expo.dev"],
+    "inject_env_secrets": false,
+    "writable": ["<project_root>", "<npm_cache>"],
+    "memory_mb": 2048,
+    "cpu": 2,
+    "script_timeout_ms": 120000,
+    "max_output_chars": 12000,
+    "output_keep": "head_and_tail"
+  },
+  "queued_response": {
+    "ok": true,
+    "status": "queued",
+    "available": false
+  }
+}

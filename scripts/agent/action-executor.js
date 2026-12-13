@@ -30,7 +30,16 @@ class ActionExecutor {
         return this.virtualFileSystem.list(action.directory);
       case 'apply_diff': {
         const original = this.virtualFileSystem.read(action.filePath);
-        const updated = this.diffEngine.apply(original, action.diff);
+        const updated =
+          typeof action.diff === 'string'
+            ? this.diffEngine.applyUnified(original, action.diff, action.base_hash)
+            : this.diffEngine.apply(original, action.diff);
+        this.virtualFileSystem.write(action.filePath, updated);
+        return { filePath: action.filePath };
+      }
+      case 'edit_file': {
+        const original = this.virtualFileSystem.read(action.filePath);
+        const updated = this.diffEngine.applyEdits(original, action.edits, action.base_hash);
         this.virtualFileSystem.write(action.filePath, updated);
         return { filePath: action.filePath };
       }

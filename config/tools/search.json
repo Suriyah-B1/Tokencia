@@ -1,0 +1,16 @@
+{
+  "name": "search",
+  "description": "Search the project. Use to locate symbols, imports, routes or strings when you do not know the file. mode=text for exact strings, regex for patterns, symbol for definitions, semantic for concepts such as 'where auth state is stored'. Not for reading a known file. Errors TIMEOUT after 10s; reduce scope or narrow the query.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string", "minLength": 1, "maxLength": 300},
+      "mode": {"type": "string", "enum": ["text", "regex", "symbol", "semantic"], "default": "text"},
+      "path_glob": {"type": "string", "maxLength": 200},
+      "max_results": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+    },
+    "required": ["query"],
+    "additionalProperties": false
+  },
+  "x-runtime": {"kind": "read", "parallel_safe": true, "idempotent": true, "timeout_ms": 10000}
+}

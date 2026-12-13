@@ -14,7 +14,9 @@
     "workspace:generate": "node scripts/project-generation-service.js generate",
     "workspace-service": "node scripts/project-generation-service.js serve",
     "test:workspace-service": "node --test scripts/project-generation-service.test.js",
-    "test:agent-engine": "node --test scripts/agent/agent-engine.test.js"
+    "test:agent-engine": "node --test scripts/agent/agent-engine.test.js",
+    "test:config-runtime": "vitest run --config vitest.config.js",
+    "test:config-runtime:coverage": "vitest run --config vitest.config.js --coverage"
   },
   "dependencies": {
     "@expo/log-box": "^56.0.12",
@@ -43,13 +45,15 @@
   "devDependencies": {
     "@babel/core": "^7.20.0",
     "@types/react": "~19.2.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.25.1",
     "eslint-config-expo": "~56.0.4",
     "eslint-config-prettier": "^10.1.2",
     "prettier": "^3.2.5",
-    "tailwindcss": "^3.4.0",
     "prettier-plugin-tailwindcss": "^0.5.11",
-    "typescript": "~6.0.3"
+    "tailwindcss": "^3.4.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
   },
   "private": true
 }

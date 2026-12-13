@@ -1,1 +1,73 @@
-{}
+{
+  "version": 1,
+  "limits": {
+    "max_full_files": 12,
+    "max_outline_files": 30,
+    "max_file_tokens": 8000,
+    "max_total_tokens": 52000,
+    "min_score": 0.18
+  },
+  "always_include": {
+    "full": [
+      "package.json",
+      "app.json",
+      "app.config.{js,ts}",
+      "tsconfig.json",
+      "{app,src/app}/_layout.tsx"
+    ],
+    "full_if_exists": ["constants/theme.ts", "src/constants/theme.ts"]
+  },
+  "pinned": {
+    "order": ["user_mentioned", "files_with_current_errors", "files_edited_this_turn"]
+  },
+  "weights": {
+    "semantic": 0.3,
+    "keyword": 0.25,
+    "import_graph": 0.25,
+    "recency": 0.2
+  },
+  "keyword": {
+    "algorithm": "bm25",
+    "fields": { "path": 3.0, "exports": 2.5, "ui_strings": 2.0, "body": 1.0 },
+    "split_camel_and_kebab": true
+  },
+  "semantic": {
+    "enabled": true,
+    "chunk_by": "symbol",
+    "max_chunk_tokens": 500,
+    "file_score": "max_chunk",
+    "fallback_if_unavailable": "renormalize_weights"
+  },
+  "import_graph": {
+    "seeds": ["pinned", "top_3_keyword", "top_3_semantic"],
+    "max_hops": 2,
+    "hop_decay": 0.5,
+    "direction_weights": { "imports": 1.0, "imported_by": 0.8 },
+    "resolve_tsconfig_aliases": true,
+    "hub_penalty_above_importers": 15,
+    "hub_penalty": 0.5
+  },
+  "recency": {
+    "half_life_turns": 3,
+    "agent_edit_boost": 1.0,
+    "user_edit_boost": 1.2,
+    "cap": 1.0
+  },
+  "file_tree": {
+    "max_tokens": 4000,
+    "max_depth": 6,
+    "show_line_counts": true,
+    "collapse_dirs_over_entries": 25,
+    "exclude": ["node_modules", "ios", "android", ".expo", ".git", "dist", "web-build", "coverage"]
+  },
+  "outline": {
+    "include": ["imports", "exported_signatures", "types", "component_props"]
+  },
+  "exclude_from_content": [
+    ".env*",
+    "*.lock",
+    "package-lock.json",
+    "*.{png,jpg,jpeg,gif,webp,ttf,otf,mp3,mp4}"
+  ],
+  "small_project": { "include_all_if_source_tokens_below": 30000 }
+}

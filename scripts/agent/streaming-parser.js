@@ -1,3 +1,5 @@
+const { Buffer } = require('node:buffer');
+
 class ParserError extends Error {
   constructor(message, cause) {
     super(message);
@@ -61,14 +63,40 @@ class StreamingJsonParser {
 
   applyRecovery(text) {
     const recovery = this.configStore.loadConfig('parser-recovery').value;
-    const rules = Array.isArray(recovery.rules) ? recovery.rules : [];
+    const safeRepairs = Array.isArray(recovery.safe_repairs) ? recovery.safe_repairs : [];
     let recovered = text;
 
-    for (const rule of rules) {
-      if (typeof rule.pattern !== 'string' || typeof rule.replacement !== 'string') {
-        throw new ParserError('Parser recovery rules must define pattern and replacement');
+    if (Array.isArray(recovery.rules)) {
+      for (const rule of recovery.rules) {
+        if (typeof rule.pattern !== 'string' || typeof rule.replacement !== 'string') {
+          throw new ParserError('Parser recovery rules must define pattern and replacement');
+        }
+        recovered = recovered.replace(
+          new RegExp(rule.pattern, rule.flags ?? 'g'),
+          rule.replacement
+        );
       }
-      recovered = recovered.replace(new RegExp(rule.pattern, rule.flags ?? 'g'), rule.replacement);
+    }
+
+    for (const repair of safeRepairs) {
+      if (repair === 'strip_utf8_bom') {
+        recovered = recovered.replace(/^\uFEFF/, '');
+      } else if (repair === 'ignore_markdown_fence_lines') {
+        recovered = recovered
+          .split(/\r?\n/)
+          .filter((line) => !/^```(?:json)?\s*$/i.test(line.trim()))
+          .join('\n');
+      } else if (repair === 'ignore_text_outside_objects') {
+        const firstObject = recovered.search(/[{[]/);
+        const lastObject = recovered.match(/[}\]](?=[^}\]]*$)/);
+        if (firstObject >= 0 && lastObject) {
+          recovered = recovered.slice(firstObject, lastObject.index + 1);
+        }
+      } else if (repair === 'remove_trailing_commas_outside_strings') {
+        recovered = removeTrailingCommas(recovered);
+      } else if (repair === 'escape_raw_control_chars_in_strings') {
+        recovered = escapeRawControlChars(recovered);
+      }
     }
 
     return recovered;
@@ -76,14 +104,65 @@ class StreamingJsonParser {
 
   parse(text) {
     try {
-      return JSON.parse(text);
+      const parsed = JSON.parse(text);
+      return this.validateParsed(parsed);
     } catch {
       try {
-        return JSON.parse(this.applyRecovery(text));
+        const parsed = JSON.parse(this.applyRecovery(text));
+        return this.validateParsed(parsed);
       } catch (recoveryError) {
         throw new ParserError('Unable to parse streaming JSON', recoveryError);
       }
     }
+  }
+
+  validateParsed(parsed) {
+    const recovery = this.configStore.loadConfig('parser-recovery').value;
+    const safeRepairs = Array.isArray(recovery.safe_repairs) ? recovery.safe_repairs : [];
+    if (safeRepairs.length === 0 && Array.isArray(recovery.rules)) {
+      return parsed;
+    }
+    if (Array.isArray(parsed) && safeRepairs.includes('unwrap_top_level_array')) {
+      return parsed.map((value) => this.validateParsed(value));
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new ParserError('Streaming JSON must contain an object');
+    }
+    if (typeof parsed.type !== 'string') {
+      throw new ParserError('Streaming JSON object requires a type');
+    }
+
+    let tool;
+    try {
+      tool = this.configStore.loadJson(
+        `tools/${parsed.type}.json`,
+        this.configStore.configRoot
+      ).value;
+    } catch {
+      throw new ParserError(`Unknown tool: ${parsed.type}`);
+    }
+    const schema = tool.parameters;
+    if (!schema || typeof schema !== 'object') {
+      throw new ParserError(`Tool schema is invalid: ${parsed.type}`);
+    }
+
+    const args = { ...parsed };
+    delete args.type;
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    for (const key of required) {
+      if (!Object.prototype.hasOwnProperty.call(args, key)) {
+        throw new ParserError(`Missing required field: ${key}`);
+      }
+    }
+    if (schema.additionalProperties === false) {
+      const properties = schema.properties ?? {};
+      for (const key of Object.keys(args)) {
+        if (!Object.prototype.hasOwnProperty.call(properties, key)) {
+          throw new ParserError(`Unknown argument: ${key}`);
+        }
+      }
+    }
+    return parsed;
   }
 
   push(chunk) {
@@ -93,17 +172,114 @@ class StreamingJsonParser {
     this.buffer += chunk;
     const extracted = extractCompleteValues(this.buffer);
     this.buffer = extracted.remaining;
-    return extracted.values.map((value) => this.parse(value.text));
+    const values = extracted.values.flatMap((value) => {
+      const stream = this.configStore.loadConfig('parser-recovery').value.stream ?? {};
+      if (
+        typeof stream.max_object_bytes === 'number' &&
+        Buffer.byteLength(value.text, 'utf8') > stream.max_object_bytes
+      ) {
+        throw new ParserError(`Streaming JSON object exceeds ${stream.max_object_bytes} bytes`);
+      }
+      const parsed = this.parse(value.text);
+      const recovery = this.configStore.loadConfig('parser-recovery').value;
+      return Array.isArray(parsed) &&
+        Array.isArray(recovery.safe_repairs) &&
+        recovery.safe_repairs.includes('unwrap_top_level_array')
+        ? parsed
+        : [parsed];
+    });
+    return values;
   }
 
-  finish() {
+  finish({ stopReason } = {}) {
     const text = this.buffer.trim();
     this.buffer = '';
     if (!text) {
       return [];
     }
+    const recovery = this.configStore.loadConfig('parser-recovery').value;
+    const truncation = recovery.truncation ?? {};
+    if (
+      stopReason === 'stop_reason_max_tokens' &&
+      Array.isArray(truncation.detect) &&
+      truncation.detect.includes('stop_reason_max_tokens')
+    ) {
+      return [];
+    }
     return [this.parse(text)];
   }
+}
+
+function removeTrailingCommas(text) {
+  let inString = false;
+  let escaped = false;
+  let output = '';
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (inString) {
+      output += character;
+      if (escaped) {
+        escaped = false;
+      } else if (character === '\\') {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (character === '"') {
+      inString = true;
+      output += character;
+    } else if (character === ',') {
+      let next = index + 1;
+      while (/\s/.test(text[next] ?? '')) {
+        next += 1;
+      }
+      if (text[next] === '}' || text[next] === ']') {
+        continue;
+      }
+      output += character;
+    } else {
+      output += character;
+    }
+  }
+
+  return output;
+}
+
+function escapeRawControlChars(text) {
+  let inString = false;
+  let escaped = false;
+  let output = '';
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        output += character;
+      } else if (character === '\\') {
+        escaped = true;
+        output += character;
+      } else if (character === '"') {
+        inString = false;
+        output += character;
+      } else if (character.charCodeAt(0) < 32) {
+        output += `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`;
+      } else {
+        output += character;
+      }
+    } else {
+      if (character === '"') {
+        inString = true;
+      }
+      output += character;
+    }
+  }
+
+  return output;
 }
 
 module.exports = {

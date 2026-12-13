@@ -1,166 +1,47 @@
-# Agent configuration
+# Agent Configuration
 
-The runtime reads these files on every use. Editing a file hot-reloads it without a
-redeploy. JSON files must contain a JSON object. The system prompt is raw Markdown.
+The runtime reads these files on every use. Editing a file hot-reloads it without a redeploy. 
+JSON files must contain a valid JSON object. The system prompt is raw Markdown.
 
 ## `prompts/system.md`
-
-Purpose: the exact system prompt sent to the LLM.
-
-Schema: raw UTF-8 Markdown text. An empty file is valid and sends an empty system
-prompt.
+Purpose: The exact system prompt sent to the LLM.
+Schema: Raw UTF-8 Markdown text.
 
 ## `config/tools/*.json`
-
-Purpose: tool schemas and descriptions included in the exact LLM package.
-
+Purpose: Tool schemas and descriptions.
 Schema:
-
-```json
 {
-  "name": "string",
+  "name": "string (matches filename)",
   "description": "string",
-  "inputSchema": {
-    "type": "object"
-  }
+  "parameters": { "type": "object", "properties": {}, "required": [] },
+  "x-runtime": { "kind": "read|write|exec", "parallel_safe": boolean, "idempotent": boolean }
 }
-```
-
-The runtime loads every `.json` file in this directory in filename order.
+*Note: The runtime loads every `.json` file in this directory in filename order. The LLM request packager must map `parameters` to the provider's tool spec.*
 
 ## `config/retrieval.json`
-
-Purpose: retrieval heuristics and weights.
-
-Schema:
-
-```json
-{
-  "weights": {},
-  "heuristics": []
-}
-```
-
-The runtime passes this object through unchanged to the LLM package.
+Purpose: File retrieval heuristics, scoring weights, and token limits.
+Schema: See file. Expects deep nesting for `limits`, `always_include`, `weights`, `keyword`, `import_graph`, `file_tree`, etc.
 
 ## `config/validation.json`
-
-Purpose: path allow/deny rules, blocked operations, and limits.
-
-Schema:
-
-```json
-{
-  "allowedPaths": ["string glob"],
-  "allowedOperations": ["string"],
-  "blockedOperations": ["string"],
-  "limits": {
-    "maxFileSizeBytes": 0,
-    "maxFiles": 0
-  }
-}
-```
-
-An empty object denies all operations because no allow-list is present.
+Purpose: Path allow/deny rules, blocked operations, secret redaction, and limits.
+Schema: See file. Expects `path_rules`, `allowed_write`, `read_only`, `blocked`, `content_rules` (regex arrays), and `size_limits`.
 
 ## `config/diff-strategy.json`
-
-Purpose: conflict handling and partial-edit strategy.
-
-Schema:
-
-```json
-{
-  "strategies": {
-    "strategy-name": {
-      "mode": "replace|findReplace|append|prepend",
-      "conflictPolicy": "abort|overwrite|preserve"
-    }
-  },
-  "partialEdit": {
-    "requireContext": false,
-    "maxEdits": 0
-  }
-}
-```
+Purpose: Virtual filesystem transaction handling, conflict resolution, and partial-edit strategy.
+Schema: See file. Expects `transaction`, `concurrency` (hash checks), `edit_file` match orders, `apply_diff` fuzz limits, and `conflicts` mappings.
 
 ## `config/npm-policy.json`
-
-Purpose: npm install policy, pinning, sandbox, and command rules.
-
-Schema:
-
-```json
-{
-  "enabled": false,
-  "command": "npm",
-  "args": [],
-  "pinning": {
-    "requireExact": false,
-    "allowedPackages": [],
-    "allowedRegistries": []
-  },
-  "sandbox": {
-    "timeoutMs": 0,
-    "envAllowlist": [],
-    "cwdAllowlist": []
-  }
-}
-```
+Purpose: Dependency install policy, auto-install vs approval queues, sandbox rules, and command mappings.
+Schema: See file. Expects `decision_order`, `auto_install`, `requires_approval`, `blocked`, `install`, `vetting`, `sandbox`, and `queued_response`.
 
 ## `config/retry.json`
-
-Purpose: ordering and retry logic.
-
-Schema:
-
-```json
-{
-  "order": [],
-  "maxAttempts": 0,
-  "backoffMs": 0,
-  "retryOn": []
-}
-```
-
-The runtime passes this object to the request package and uses its fields for
-generic retry execution where applicable.
+Purpose: Execution ordering, LLM transport retries, tool retries, and loop detection.
+Schema: See file. Expects `execution`, `llm_transport` (backoff configs), `tool_retries`, `model_repair`, and `loop_detection`.
 
 ## `config/parser-recovery.json`
-
-Purpose: malformed streaming JSON recovery rules.
-
-Schema:
-
-```json
-{
-  "rules": [
-    {
-      "pattern": "regular expression",
-      "replacement": "string",
-      "flags": "g"
-    }
-  ]
-}
-```
-
-Rules are applied in array order. No recovery rule is built into source.
+Purpose: NDJSON streaming parser recovery, truncation handling, and malformed JSON rules.
+Schema: See file. Expects `stream` (boundary settings), `safe_repairs`, `forbidden_repairs`, `validation`, `truncation` (continuation prompts), and `malformed`.
 
 ## `config/context-budget.json`
-
-Purpose: context truncation and budget rules.
-
-Schema:
-
-```json
-{
-  "maxTokens": 0,
-  "reserveTokens": 0,
-  "truncation": {
-    "strategy": "string",
-    "keep": []
-  }
-}
-```
-
-The runtime passes this object unchanged to the exact LLM package.
+Purpose: Token allocation, compaction triggers, and context drop order.
+Schema: See file. Expects `window_tokens`, `allocation` (per section budgets), `drop_order` (step-by-step truncation logic), and `large_items`.

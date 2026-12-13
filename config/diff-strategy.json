@@ -1,1 +1,63 @@
-{}
+{
+  "version": 1,
+  "transaction": {
+    "staging": "virtual_fs",
+    "commit_on": "done_after_verification",
+    "atomic_per_call": true,
+    "atomic_per_turn": true,
+    "checkpoint_before_commit": true,
+    "reads_see_staged": true
+  },
+  "concurrency": {
+    "require_base_hash": true,
+    "hash": "sha256",
+    "hash_input": "utf8_lf_normalized",
+    "on_stale": "reject_with_STALE_FILE",
+    "user_edits_win": true,
+    "auto_three_way_merge": false,
+    "after_own_write": "return_new_hash"
+  },
+  "normalization": {
+    "match_line_endings": "lf",
+    "restore_original_line_endings": true,
+    "preserve_bom": true,
+    "preserve_final_newline": true
+  },
+  "edit_file": {
+    "match_order": ["exact", "ignore_trailing_whitespace", "ignore_leading_indentation"],
+    "reindent_replacement_on_indent_match": true,
+    "require_unique_unless_replace_all": true,
+    "replace_all_requires": "exact",
+    "apply_sequentially": true,
+    "reject_noop": true
+  },
+  "apply_diff": {
+    "format": "unified",
+    "locate_by": "context_and_removed_lines",
+    "line_numbers_are_hints": true,
+    "max_offset_lines": 50,
+    "max_fuzz_context_lines": 1,
+    "removed_lines_must_match_exactly_ignoring_trailing_ws": true,
+    "reject_overlapping_hunks": true,
+    "reject_multi_file": true,
+    "recompute_hunk_counts": true
+  },
+  "conflicts": {
+    "NO_MATCH": "return_closest_region_with_20_lines_context",
+    "AMBIGUOUS_MATCH": "return_match_line_numbers",
+    "STALE_FILE": "return_new_hash_and_require_reread",
+    "OVERLAP": "reject_call"
+  },
+  "partial_edits": {
+    "partial_application": false,
+    "truncated_stream": "discard_call",
+    "forbid_elision_markers": true,
+    "edit_requires_content_seen": true
+  },
+  "escalation": {
+    "after_failed_attempts": 2,
+    "action": "request_full_rewrite",
+    "only_if_file_lines_below": 300,
+    "otherwise": "ask_user"
+  }
+}

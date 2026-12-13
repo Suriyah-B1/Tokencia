@@ -14,6 +14,7 @@ class VirtualFileSystem {
     this.validator.validateAction({ type: 'write_file' });
     const normalized = this.validator.validatePath(filePath);
     this.validator.validateFileSize(content);
+    this.validator.validateContent(content);
     this.files.set(normalized, content);
     this.validator.validateFileCount(this.files.size);
   }

@@ -2,9 +2,10 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 
 class NpmPolicyError extends Error {
-  constructor(message) {
+  constructor(message, code) {
     super(message);
     this.name = 'NpmPolicyError';
+    this.code = code;
   }
 }
 
@@ -14,8 +15,9 @@ function isExactPackage(packageSpec) {
 }
 
 class NpmInstaller {
-  constructor({ configStore }) {
+  constructor({ configStore, spawnImpl = spawn }) {
     this.configStore = configStore;
+    this.spawnImpl = spawnImpl;
   }
 
   loadPolicy() {
@@ -42,25 +44,56 @@ class NpmInstaller {
 
   install({ cwd, packages = [] }) {
     const policy = this.loadPolicy();
-    if (policy.enabled !== true) {
+    if (policy.enabled === false) {
       throw new NpmPolicyError('npm installs are disabled');
-    }
-    if (typeof policy.command !== 'string' || !Array.isArray(policy.args)) {
-      throw new NpmPolicyError('npm command and args are required');
     }
 
     const sandbox = policy.sandbox ?? {};
     const cwdAllowlist = sandbox.cwdAllowlist;
-    if (!Array.isArray(cwdAllowlist) || cwdAllowlist.length === 0) {
-      throw new NpmPolicyError('npm sandbox cwdAllowlist is required');
-    }
     const resolvedCwd = path.resolve(cwd);
-    if (!cwdAllowlist.some((allowed) => resolvedCwd === path.resolve(allowed))) {
+    const allowed = Array.isArray(cwdAllowlist)
+      ? cwdAllowlist.some((allowedCwd) => resolvedCwd === path.resolve(allowedCwd))
+      : resolvedCwd === path.resolve(this.configStore.projectRoot);
+    if (!allowed) {
       throw new NpmPolicyError(`npm cwd is not allowed: ${resolvedCwd}`);
+    }
+
+    const blocked = policy.blocked ?? {};
+    for (const packageSpec of packages) {
+      if (Object.prototype.hasOwnProperty.call(blocked, packageSpec)) {
+        throw new NpmPolicyError(`Package is blocked: ${packageSpec}`, 'BLOCKED');
+      }
+    }
+
+    const requiresApproval = policy.requires_approval;
+    if (
+      Array.isArray(requiresApproval) &&
+      packages.some((packageSpec) => requiresApproval.includes(packageSpec))
+    ) {
+      return Promise.resolve(policy.queued_response ?? { ok: true, status: 'queued' });
+    }
+
+    const autoInstall = policy.auto_install;
+    const defaultDecision = policy.default;
+    if (
+      Array.isArray(autoInstall) &&
+      packages.some((packageSpec) => !autoInstall.includes(packageSpec)) &&
+      defaultDecision === 'queue_for_approval'
+    ) {
+      return Promise.resolve(policy.queued_response ?? { ok: true, status: 'queued' });
     }
 
     for (const packageSpec of packages) {
       this.validatePackage(packageSpec, policy);
+    }
+
+    const runtimeCommand = policy.install?.runtime_command ?? policy.command;
+    const commandParts =
+      typeof runtimeCommand === 'string' ? runtimeCommand.split(/\s+/).filter(Boolean) : [];
+    const command = policy.command ?? commandParts.shift();
+    const args = Array.isArray(policy.args) ? policy.args : commandParts;
+    if (!command || !Array.isArray(args)) {
+      throw new NpmPolicyError('npm command and args are required');
     }
 
     const env = {};
@@ -72,7 +105,7 @@ class NpmInstaller {
     }
 
     return new Promise((resolve, reject) => {
-      const child = spawn(policy.command, [...policy.args, ...packages], {
+      const child = this.spawnImpl(command, [...args, ...packages], {
         cwd: resolvedCwd,
         env,
         shell: false,
@@ -102,9 +135,28 @@ class NpmInstaller {
         }
       });
 
-      if (typeof sandbox.timeoutMs === 'number') {
-        setTimeout(() => child.kill(), sandbox.timeoutMs).unref();
+      const timeoutMs =
+        sandbox.timeoutMs ?? policy.install?.timeout_ms ?? sandbox.script_timeout_ms;
+      let timedOut = false;
+      if (typeof timeoutMs === 'number') {
+        const timer = setTimeout(() => {
+          timedOut = true;
+          child.kill();
+          reject(
+            Object.assign(new Error('npm install timed out'), {
+              code: 'TIMEOUT',
+            })
+          );
+        }, timeoutMs);
+        timer.unref();
+        child.on('close', () => clearTimeout(timer));
       }
+
+      child.on('close', () => {
+        if (timedOut) {
+          return;
+        }
+      });
     });
   }
 }

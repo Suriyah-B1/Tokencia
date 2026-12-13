@@ -1,0 +1,20 @@
+{
+  "name": "read_file",
+  "description": "Read up to 8 files. Returns content with line numbers plus a hash. Call before editing any file not already shown in full. Batch related paths in one call. For files over 600 lines, pass a line range (single path only). Errors NOT_FOUND for missing paths; BLOCKED for protected paths.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "paths": {
+        "type": "array",
+        "items": {"type": "string", "minLength": 1, "maxLength": 240, "description": "Project-relative POSIX path, e.g. app/(tabs)/index.tsx"},
+        "minItems": 1,
+        "maxItems": 8
+      },
+      "start_line": {"type": "integer", "minimum": 1},
+      "end_line": {"type": "integer", "minimum": 1}
+    },
+    "required": ["paths"],
+    "additionalProperties": false
+  },
+  "x-runtime": {"kind": "read", "parallel_safe": true, "idempotent": true, "max_lines_per_file": 600}
+}
