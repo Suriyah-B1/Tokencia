@@ -13,6 +13,7 @@ module.exports = defineConfig({
         'scripts/agent/validator.js',
         'scripts/agent/npm-installer.js',
         'scripts/agent/virtual-filesystem.js',
+        'scripts/agent/llm-runtime.js',
       ],
       thresholds: {
         statements: 85,

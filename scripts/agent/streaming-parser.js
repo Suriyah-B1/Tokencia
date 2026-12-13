@@ -128,26 +128,65 @@ class StreamingJsonParser {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new ParserError('Streaming JSON must contain an object');
     }
+    const protocolLineTypes = ['plan', 'message', 'await_results', 'done'];
+    if (protocolLineTypes.includes(parsed.type)) {
+      return parsed;
+    }
+    if (parsed.type === 'tool_call') {
+      if (
+        typeof parsed.id !== 'string' ||
+        typeof parsed.tool !== 'string' ||
+        !parsed.args ||
+        typeof parsed.args !== 'object' ||
+        Array.isArray(parsed.args)
+      ) {
+        throw new ParserError('Tool call requires id, tool, and args');
+      }
+      this.validateToolArgs(parsed.tool, parsed.args);
+      return parsed;
+    }
     if (typeof parsed.type !== 'string') {
       throw new ParserError('Streaming JSON object requires a type');
     }
 
+    const validation = recovery.validation ?? {};
+    if (validation.unknown_line_type === 'ignore_and_log' && !this.hasToolSchema(parsed.type)) {
+      return undefined;
+    }
+
+    this.validateToolArgs(parsed.type, parsed);
+    return parsed;
+  }
+
+  hasToolSchema(toolName) {
+    try {
+      this.configStore.loadJson(`tools/${toolName}.json`, this.configStore.configRoot);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  validateToolArgs(toolName, parsed) {
+    const normalizedToolName = toolName.replace(/^functions\./, '');
     let tool;
     try {
       tool = this.configStore.loadJson(
-        `tools/${parsed.type}.json`,
+        `tools/${normalizedToolName}.json`,
         this.configStore.configRoot
       ).value;
     } catch {
-      throw new ParserError(`Unknown tool: ${parsed.type}`);
+      throw new ParserError(`Unknown tool: ${normalizedToolName}`);
     }
     const schema = tool.parameters;
     if (!schema || typeof schema !== 'object') {
-      throw new ParserError(`Tool schema is invalid: ${parsed.type}`);
+      throw new ParserError(`Tool schema is invalid: ${normalizedToolName}`);
     }
 
     const args = { ...parsed };
-    delete args.type;
+    if (parsed.type === normalizedToolName) {
+      delete args.type;
+    }
     const required = Array.isArray(schema.required) ? schema.required : [];
     for (const key of required) {
       if (!Object.prototype.hasOwnProperty.call(args, key)) {
@@ -162,7 +201,6 @@ class StreamingJsonParser {
         }
       }
     }
-    return parsed;
   }
 
   push(chunk) {
@@ -181,11 +219,14 @@ class StreamingJsonParser {
         throw new ParserError(`Streaming JSON object exceeds ${stream.max_object_bytes} bytes`);
       }
       const parsed = this.parse(value.text);
+      if (parsed === undefined) {
+        return [];
+      }
       const recovery = this.configStore.loadConfig('parser-recovery').value;
       return Array.isArray(parsed) &&
         Array.isArray(recovery.safe_repairs) &&
         recovery.safe_repairs.includes('unwrap_top_level_array')
-        ? parsed
+        ? parsed.filter((value) => value !== undefined)
         : [parsed];
     });
     return values;
@@ -206,7 +247,8 @@ class StreamingJsonParser {
     ) {
       return [];
     }
-    return [this.parse(text)];
+    const parsed = this.parse(text);
+    return parsed === undefined ? [] : [parsed];
   }
 }
 

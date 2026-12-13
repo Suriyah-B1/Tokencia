@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 
@@ -13,6 +15,13 @@ const { Validator, ValidationError } = require('./validator');
 const { VirtualFileSystem } = require('./virtual-filesystem');
 const { NpmInstaller } = require('./npm-installer');
 const { ActionExecutor } = require('./action-executor');
+const {
+  LLMLogger,
+  LLMRuntime,
+  createCopilotTransport,
+  getGitHubAuthToken,
+  renderSystemPrompt,
+} = require('./llm-runtime');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const configStore = new ConfigStore({ projectRoot });
@@ -62,13 +71,40 @@ describe('streaming parser from parser-recovery.json', () => {
     ]);
   });
 
+  it('parses protocol plan and tool-call envelopes', () => {
+    const parser = createParser();
+    const toolCall = {
+      type: 'tool_call',
+      id: 'c1',
+      tool: 'apply_diff',
+      args: {
+        path: 'src/a.ts',
+        base_hash: `sha256:${'0'.repeat(64)}`,
+        diff: '@@ -1 +1 @@\n-alpha\n+ALPHA',
+      },
+    };
+    expect(parser.push(JSON.stringify({ type: 'plan', text: 'Edit the file' }))).toEqual([
+      { type: 'plan', text: 'Edit the file' },
+    ]);
+    expect(parser.push(JSON.stringify(toolCall))).toEqual([toolCall]);
+  });
+
   it('rejects invalid structures and does not guess missing required fields', () => {
     const parser = createParser();
     const forbidden = config('parser-recovery').forbidden_repairs;
     expect(forbidden).toContain('guess_missing_required_fields');
 
     expect(() => parser.push(validCall('apply_diff', { path: 'src/a.ts' }))).toThrow(ParserError);
-    expect(() => parser.push(validCall('unknown_tool', {}))).toThrow(ParserError);
+    expect(parser.push(validCall('unknown_tool', {}))).toEqual([]);
+    expect(() =>
+      parser.push(
+        validCall('tool_call', {
+          id: 'c1',
+          tool: 'unknown_tool',
+          args: {},
+        })
+      )
+    ).toThrow(ParserError);
   });
 
   it('returns no calls when finishing an empty stream', () => {
@@ -480,5 +516,199 @@ describe('virtual filesystem from validation.json', () => {
     vfs.restore(snapshot);
     expect(vfs.read('src/a.ts')).toBe('a');
     expect(() => vfs.restore({})).toThrow(TypeError);
+  });
+});
+
+describe('real LLM input packaging and streaming transport', () => {
+  it('injects actual project placeholders and logs exact context-budget counts', () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-package-'));
+    try {
+      const logger = new LLMLogger(path.join(tempRoot, 'llm.jsonl'));
+      const runtime = new LLMRuntime({ configStore, logger });
+      const packageSent = runtime.assemblePackage({
+        messages: [{ role: 'user', content: 'Build the app' }],
+        context: { projectTree: ['app/index.tsx'] },
+      });
+      const packageJson = JSON.parse(
+        fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')
+      );
+      const expoSpec = packageJson.dependencies.expo;
+      const reactNativeSpec = packageJson.dependencies['react-native'];
+
+      expect(packageSent.system).not.toContain('{{EXPO_SDK}}');
+      expect(packageSent.system).toContain(`Expo SDK: ${expoSpec.replace(/^[~^>=<\s]+/, '')}`);
+      expect(packageSent.system).toContain(
+        `React Native: ${reactNativeSpec.replace(/^[~^>=<\s]+/, '')}`
+      );
+      expect(packageSent.projectContext.expoSdk).toBe(expoSpec.replace(/^[~^>=<\s]+/, ''));
+      expect(packageSent.tokenCounts.total).toBeGreaterThan(0);
+      expect(packageSent.tokenCounts.total).toBeLessThanOrEqual(
+        packageSent.contextBudget.max_input_tokens
+      );
+      expect(logger.getRequest(packageSent.requestId).package.tokenCounts).toEqual(
+        packageSent.tokenCounts
+      );
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('streams Copilot SSE content and preserves usage', async () => {
+    const chunks = [];
+    let requestBody;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            'data: {"choices":[{"delta":{"content":"{\\"type\\":\\"plan\\""}}]}\n\n'
+          )
+        );
+        controller.enqueue(
+          new TextEncoder().encode(
+            'data: {"choices":[{"delta":{"content":"}"}}],"usage":{"total_tokens":1}}\n\n' +
+              'data: [DONE]\n\n'
+          )
+        );
+        controller.close();
+      },
+    });
+    const transport = createCopilotTransport({
+      tokenProvider: () => 'test-token',
+      fetchImpl: async (_url, options) => {
+        requestBody = JSON.parse(options.body);
+        return {
+          ok: true,
+          status: 200,
+          body: stream,
+          text: async () => '',
+        };
+      },
+    });
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-stream-'));
+    try {
+      const runtime = new LLMRuntime({
+        configStore,
+        logger: new LLMLogger(path.join(tempRoot, 'llm.jsonl')),
+      });
+      const packageSent = runtime.assemblePackage({
+        messages: [{ role: 'user', content: 'Build the app' }],
+      });
+      const response = await transport(packageSent, {
+        onChunk(chunk) {
+          chunks.push(chunk);
+        },
+      });
+      expect(response.content).toBe('{"type":"plan"}');
+      expect(response.usage).toEqual({ total_tokens: 1 });
+      expect(chunks).toEqual(['{"type":"plan"', '}']);
+      expect(requestBody.model).toBe('gpt-4o');
+      expect(requestBody.tool_choice).toBe('none');
+      expect(requestBody.stream).toBe(true);
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects failed Copilot API responses and renders system placeholders', async () => {
+    const transport = createCopilotTransport({
+      tokenProvider: () => 'test-token',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 401,
+        text: async () => 'unauthorized',
+      }),
+    });
+    const rendered = renderSystemPrompt(
+      '{{EXPO_SDK}} {{RN_VERSION}} {{PREVIEW_TARGET}} {{ROUTER_ROOT}} {{PACKAGE_MANAGER}}',
+      {
+        expoSdk: '56',
+        reactNative: '0.85',
+        previewTarget: 'ios, android',
+        routerRoot: 'app/',
+        packageManager: 'npm',
+      }
+    );
+    expect(rendered).toBe('56 0.85 ios, android app/ npm');
+    await expect(transport({ system: '', messages: [], tools: [] })).rejects.toThrow(
+      'Copilot API request failed (401)'
+    );
+  });
+
+  it('covers send, sendStreaming, auth token, and empty-body branches', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-runtime-'));
+    try {
+      const runtime = new LLMRuntime({
+        configStore,
+        logger: new LLMLogger(path.join(tempRoot, 'llm.jsonl')),
+      });
+      const sent = await runtime.send({
+        messages: [{ role: 'user', content: 'send' }],
+        transport: async () => ({ content: 'sent' }),
+      });
+      expect(sent.response).toEqual({ content: 'sent' });
+
+      const streamed = await runtime.sendStreaming({
+        messages: [{ role: 'user', content: 'stream' }],
+        onChunk: vi.fn(),
+        transport: async (_packageSent, { onChunk }) => {
+          onChunk('chunk');
+          return { content: 'streamed' };
+        },
+      });
+      expect(streamed.response).toEqual({ content: 'streamed' });
+
+      expect(
+        getGitHubAuthToken({
+          spawnSyncImpl: () => ({ status: 0, stdout: 'token\n', stderr: '' }),
+        })
+      ).toBe('token');
+      expect(() =>
+        getGitHubAuthToken({
+          spawnSyncImpl: () => ({ status: 1, stdout: '', stderr: 'failed' }),
+        })
+      ).toThrow('Unable to read GitHub authentication token');
+      expect(() =>
+        getGitHubAuthToken({
+          spawnSyncImpl: () => ({ status: 0, stdout: '', stderr: '' }),
+        })
+      ).toThrow('GitHub authentication token is empty');
+
+      expect(() => createCopilotTransport({ fetchImpl: null })).toThrow(
+        'A fetch implementation is required'
+      );
+      const emptyBodyTransport = createCopilotTransport({
+        tokenProvider: () => 'test-token',
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          body: null,
+        }),
+      });
+      await expect(emptyBodyTransport({ system: '', messages: [], tools: [] })).rejects.toThrow(
+        'empty response body'
+      );
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('reads async-iterable Copilot streams with a final unterminated event', async () => {
+    const body = {
+      async *[Symbol.asyncIterator]() {
+        yield Buffer.from('data: {"choices":[{"delta":{"content":"final"}}]}');
+      },
+    };
+    const transport = createCopilotTransport({
+      tokenProvider: () => 'test-token',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        body,
+      }),
+    });
+    await expect(transport({ system: '', messages: [], tools: [] })).resolves.toEqual({
+      content: 'final',
+      usage: undefined,
+    });
   });
 });

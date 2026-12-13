@@ -15,6 +15,7 @@
     "workspace-service": "node scripts/project-generation-service.js serve",
     "test:workspace-service": "node --test scripts/project-generation-service.test.js",
     "test:agent-engine": "node --test scripts/agent/agent-engine.test.js",
+    "test:e2e:llm": "node scripts/agent/real-llm-e2e.js",
     "test:config-runtime": "vitest run --config vitest.config.js",
     "test:config-runtime:coverage": "vitest run --config vitest.config.js --coverage"
   },
@@ -31,6 +32,7 @@
     "expo-status-bar": "~56.0.4",
     "expo-system-ui": "~56.0.5",
     "expo-web-browser": "~56.0.5",
+    "js-tiktoken": "^1.0.21",
     "nativewind": "latest",
     "react": "19.2.3",
     "react-dom": "19.2.3",
