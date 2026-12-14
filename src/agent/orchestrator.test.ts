@@ -85,7 +85,7 @@ describe('Enterprise Agent Orchestrator Loop', () => {
     
     const state = await orchestrator.run('Loop forever');
     expect(state.status).toBe('failed');
-    expect(state.error).toContain('semantic loop');
+    expect(state.error).toContain('stuck in a loop');
   });
 
   it('aborts if maxSteps is exceeded without a semantic loop', async () => {
