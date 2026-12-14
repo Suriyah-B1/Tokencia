@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 
 export interface AgentEvent {
-  type: 'thought' | 'tool_start' | 'tool_end' | 'error' | 'done';
+  type: 'thought' | 'tool_start' | 'tool_end' | 'error' | 'done' | 'preview_ready';
   data: any;
 }
 
@@ -9,6 +9,8 @@ export function useAgentStream() {
   const [isBuilding, setIsBuilding] = useState(false);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewKey, setPreviewKey] = useState(0);
 
   const startBuild = useCallback(async (task: string, userId: string) => {
     setIsBuilding(true);
@@ -27,26 +29,46 @@ export function useAgentStream() {
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
+      let sseBuffer = '';
+
+      const processEvent = (eventData: AgentEvent) => {
+        setEvents((prev) => [...prev, eventData]);
+
+        if (eventData.type === 'preview_ready' && eventData.data?.url) {
+          setPreviewUrl(eventData.data.url);
+        }
+        if (eventData.type === 'error') setError(eventData.data);
+        if (eventData.type === 'done') {
+          setIsBuilding(false);
+          setTimeout(() => setPreviewKey((k) => k + 1), 2500);
+        }
+      };
+
+      const processBuffer = () => {
+        const eventBlocks = sseBuffer.split(/\r?\n\r?\n/);
+        sseBuffer = eventBlocks.pop() ?? '';
+
+        eventBlocks.forEach((block) => {
+          const dataLine = block
+            .split(/\r?\n/)
+            .find((line) => line.startsWith('data: '));
+
+          if (dataLine) {
+            processEvent(JSON.parse(dataLine.slice(6)) as AgentEvent);
+          }
+        });
+      };
 
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
-
-        const chunk = decoder.decode(value);
-        const lines = chunk.split('\n\n');
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const eventData = JSON.parse(line.replace('data: ', '')) as AgentEvent;
-            
-            // Add the event to our state array so the UI can render it live
-            setEvents((prev) => [...prev, eventData]);
-
-            // Handle completion or errors
-            if (eventData.type === 'error') setError(eventData.data);
-            if (eventData.type === 'done') setIsBuilding(false);
-          }
+        if (done) {
+          sseBuffer += decoder.decode();
+          processBuffer();
+          break;
         }
+
+        sseBuffer += decoder.decode(value, { stream: true });
+        processBuffer();
       }
     } catch (err: any) {
       setError(err.message);
@@ -54,5 +76,5 @@ export function useAgentStream() {
     }
   }, []);
 
-  return { startBuild, isBuilding, events, error };
+  return { startBuild, isBuilding, events, error, previewUrl, previewKey };
 }

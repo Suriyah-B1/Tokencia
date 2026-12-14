@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import '../global.css'; // Make sure this path matches your global CSS
+import '../global.css';
 
 export default function RootLayout() {
   return (
