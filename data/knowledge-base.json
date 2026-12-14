@@ -1,0 +1,408 @@
+[
+  {
+    "id": "expo-navigation.mdx-0",
+    "title": "Native navigation basics with `useRouter`",
+    "content": "Like in React Navigation, you can call a function from an `onPress` handler to navigate to another page. In Expo Router, you can use the `useRouter` hook to access navigation functions:\n\n```tsx\nimport { useRouter } from 'expo-router';\nimport { Button } from 'react-native';\n\nexport default function Home() {\n  const router = useRouter();\n\n  return <Button title=\"Go to About\" onPress={() => router.navigate('/about')} />;\n}\n```\n\nExpo Router apps default to stack navigation, where navigating to a new route pushes a screen onto a stack, and backing out of that route pops it off the stack. Usually, you would want to use the `router.navigate` function. In a stack, it pushes a new page onto the stack. If the target is the current page, it updates the current page instead. It does not go back to a page that is lower in the stack. To go back to an earlier page, use [`router.dismissTo`](#go-back-to-an-earlier-page).\n\nYou can also call `router.push` to push a new page even when the target is the current page. Use `router.back` to go back to the previous page, or `router.replace` to replace the current page on the stack.\n\nWith Expo Router, you refer to pages by their URL, or their position relative to the **src/app** directory. Check out the following file structure and how you would navigate to each page:\n\n<FileTree\n  files={[\n    ['src/app/index.tsx', 'router.navigate(\"/\")'],\n    ['src/app/about.tsx', 'router.navigate(\"/about\")'],\n    ['src/app/profile/index.tsx', 'router.navigate(\"/profile\")'],\n    ['src/app/profile/friends.tsx', 'router.navigate(\"/profile/friends\")'],\n  ]}\n/>\n\n<BoxLink\n  title=\"Router imperative navigation API reference\"\n  description=\"Learn how to use all the functions available for imperative navigation.\"\n  href=\"/versions/latest/sdk/router/#imperativerouter\"\n  Icon={DocsLogo}\n/>",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Native navigation basics with `useRouter`"
+    ],
+    "tags": [
+      "native navigation basics with `userouter`"
+    ],
+    "tokenCount": 419
+  },
+  {
+    "id": "expo-navigation.mdx-1",
+    "title": "Links and buttons",
+    "content": "The typical way to link to a page in Expo Router is to use links like web apps. Expo Router has a `Link` component for navigating between pages, where the `href` is the same route you would use in `router.navigate`:\n\n{/* prettier-ignore */}\n```tsx src/app/index.tsx\nimport { View } from 'react-native';\n/* @info Import the `Link` React component from `expo-router`. */\nimport { Link } from 'expo-router';\n/* @end */\n\nexport default function Page() {\n  return (\n    <View>\n      /* @info Tapping this will link to the **about** page. */\n      <Link href=\"/about\">About</Link>\n      /* @end */\n    </View>\n  );\n}\n```\n\nBy default, the `Link` component renders its children inside a `<Text>` element. This means non-text children (such as `View`) may have unexpected layout behavior. To have full control over the layout, use the `asChild` prop with a `Pressable` or another component that accepts `onPress`/`onClick` props:\n\n{/* prettier-ignore */}\n```tsx\nimport { Pressable, Text } from 'react-native';\nimport { Link } from 'expo-router';\n\nexport default function Page() {\n  return (\n    /* @info The `onPress` event that navigates to `/other` will be passed to `Pressable`. */\n    <Link href=\"/other\" asChild>\n    /* @end */\n      <Pressable>\n        <Text>Home</Text>\n      </Pressable>\n    </Link>\n  );\n}\n```\n\n<BoxLink\n  title=\"Link API reference\"\n  description=\"Learn the options available when using Links for navigation.\"\n  href=\"/versions/latest/sdk/router/link/#link\"\n  Icon={DocsLogo}\n/>\n\n<BoxLink\n  title=\"Link preview\"\n  description=\"Learn how to add a preview to your link on iOS when using Expo Router.\"\n  href=\"/router/reference/link-preview/\"\n  Icon={RouterLogo}\n/>",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Links and buttons"
+    ],
+    "tags": [
+      "links and buttons"
+    ],
+    "tokenCount": 417
+  },
+  {
+    "id": "expo-navigation.mdx-2",
+    "title": "Go back to an earlier page",
+    "content": "By default, `router.navigate` and `Link` do not go back to a page that is lower in the stack. They push a new page instead. To go back to an earlier page and remove the pages above it, use `router.dismissTo` or the `dismissTo` prop on `Link`.\n\nConsider an app with three pages in one stack:\n\n<FileTree\n  files={[\n    ['src/app/_layout.tsx', 'Stack layout'],\n    ['src/app/index.tsx', 'Home'],\n    ['src/app/about.tsx', 'About'],\n    ['src/app/profile.tsx', 'Profile'],\n  ]}\n/>\n\nStart on Home (`/`), then navigate to About (`/about`) and Profile (`/profile`). From Profile, use `dismissTo` to go back to Home and remove About and Profile from the stack:\n\n```tsx src/app/profile.tsx\nimport { Button, View } from 'react-native';\nimport { Link, useRouter } from 'expo-router';\n\nexport default function Profile() {\n  const router = useRouter();\n\n  return (\n    <View>\n      <Button title=\"Back to Home\" onPress={() => router.dismissTo('/')} />\n      <Link dismissTo href=\"/\">\n        Back to Home\n      </Link>\n    </View>\n  );\n}\n```\n\nIf the target is missing from the stack, `dismissTo` replaces the current page with the target. For more information, see [`dismissTo` action](/router/advanced/stack/#dismissto-action).",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Go back to an earlier page"
+    ],
+    "tags": [
+      "go back to an earlier page"
+    ],
+    "tokenCount": 308
+  },
+  {
+    "id": "expo-navigation.mdx-3",
+    "title": "Relative routes",
+    "content": "You don't always have to use the absolute path to a route. Using paths that start with `./` (for the current directory) or `../` (for the parent directory) will navigate relative to the current route.\n\nA relative URL is a URL prefix with `./`, such as `./article`, or `./article/`. Relative URLs are resolved relative to the current rendered screen.\n\n```tsx\n<Link href=\"./article\">Go to article</Link>\n```\n\n```ts\nrouter.navigate('./article');\n```",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Relative routes"
+    ],
+    "tags": [
+      "relative routes"
+    ],
+    "tokenCount": 105
+  },
+  {
+    "id": "expo-navigation.mdx-4",
+    "title": "Dynamic routes and URL parameters",
+    "content": "<VideoBoxLink\n  videoId=\"izZv6a99Roo\"\n  time={350}\n  title=\"Using dynamic routes with Expo Router\"\n  description=\"Learn how to make a segment of a route dynamic.\"\n  className=\"mb-6\"\n/>\n\nDynamic routes can be linked to with their full URL, or by passing a `params` object.\n\nConsider the following file structure:\n\n<FileTree files={[['src/app/user/[id].tsx']]} />\n\nEach of these links will navigate to the same page:\n\n{/* prettier-ignore */}\n```tsx src/app/index.tsx\n/* @info Import the `Link` React component and `router` to navigate imperatively from `expo-router`. */\nimport { Link, router } from 'expo-router';\n/* @end */\nimport { View, Pressable, Text } from 'react-native';\n\nexport default function Page() {\n  return (\n    <View>\n      <Link\n        href=\"/user/bacon\">\n        View user (id inline)\n      </Link>\n      <Link\n        href={{\n          pathname: '/user/[id]',\n          params: { id: 'bacon' }\n        }}\n      >\n        View user (id in params in href)\n      </Link>\n      <Pressable\n        onPress={() =>\n          router.navigate({\n            pathname: '/user/[id]',\n            params: { id: 'bacon' }\n          })\n        }\n      >\n        <Text>View user (imperative)</Text>\n      </Pressable>\n    </View>\n  );\n}\n```\n\n> **info** Some parameters are reserved for internal use by Expo Router and React Navigation. You can find them in the [Using URL parameters guide](/router/reference/url-parameters/#reserved-parameters).",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Dynamic routes and URL parameters"
+    ],
+    "tags": [
+      "dynamic routes and url parameters"
+    ],
+    "tokenCount": 358
+  },
+  {
+    "id": "expo-navigation.mdx-5",
+    "title": "Passing query parameters",
+    "content": "You can specify query parameters in the link URL itself, or as additional parameters in the `params` object. Any parameters that don't match the name of the dynamic route variable are equivalent to query parameters.\n\n```tsx\n<Link href=\"/users?limit=20\">View users</Link>\n\n<Link\n  href={{\n    pathname: '/users',\n    params: { limit: 20 }\n  }}>\n  View users\n</Link>\n```",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Dynamic routes and URL parameters",
+      "Passing query parameters"
+    ],
+    "tags": [
+      "dynamic routes and url parameters",
+      "passing query parameters"
+    ],
+    "tokenCount": 88
+  },
+  {
+    "id": "expo-navigation.mdx-6",
+    "title": "Using dynamic route variables and query parameters in the destination page",
+    "content": "All variables in the link URL are accessible to the receiving page via the `useLocalSearchParams` hook. This hook returns an object with all the URL parameters, including those passed as `params`.\n\nFor example, if you have a link like this:\n\n```tsx\n<Link href=\"/users?limit=20\">View users</Link>\n```\n\nThen you can read the parameters on the other end like this:\n\n```tsx\nimport { useLocalSearchParams } from 'expo-router';\nimport { View, Text } from 'react-native';\n\nexport default function Users() {\n  const { id, limit } = useLocalSearchParams();\n\n  return (\n    <View>\n      <Text>User ID: {id}</Text>\n      <Text>Limit: {limit}</Text>\n    </View>\n  );\n}\n```",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Dynamic routes and URL parameters",
+      "Using dynamic route variables and query parameters in the destination page"
+    ],
+    "tags": [
+      "dynamic routes and url parameters",
+      "using dynamic route variables and query parameters in the destination page"
+    ],
+    "tokenCount": 162
+  },
+  {
+    "id": "expo-navigation.mdx-7",
+    "title": "Updating query parameters without navigating",
+    "content": "Query parameters can be updated without navigating to a new page. This can be done with a `Link` that uses the same URL as the current page, but with updated query parameters, or imperatively.\n\n```tsx\n<Link href=\"/users?limit=50\">View more users</Link>\n\n<Pressable onPress={() => router.setParams({ limit: 50 })}>\n  <Text>View more users</Text>\n</Pressable>\n```\n\n<BoxLink\n  title=\"Using URL parameters\"\n  description=\"Learn more about how to set and use URL parameters in Expo Router.\"\n  href=\"/router/reference/url-parameters/\"\n  Icon={RouterLogo}\n/>",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Dynamic routes and URL parameters",
+      "Updating query parameters without navigating"
+    ],
+    "tags": [
+      "dynamic routes and url parameters",
+      "updating query parameters without navigating"
+    ],
+    "tokenCount": 134
+  },
+  {
+    "id": "expo-navigation.mdx-8",
+    "title": "Redirects",
+    "content": "You can immediately redirect to another route from a page or layout with the `Redirect` component. This functions like the `replace` imperative navigation function. A redirect will navigate to the new route without rendering the current page.\n\n```tsx\nimport { Redirect } from 'expo-router';\n\nexport default function Page() {\n  return <Redirect href=\"/about\" />;\n}\n```",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Redirects"
+    ],
+    "tags": [
+      "redirects"
+    ],
+    "tokenCount": 73
+  },
+  {
+    "id": "expo-navigation.mdx-9",
+    "title": "Prefetching",
+    "content": "The `prefetch` prop on a `<Link />` component enables prefetching of the target screen when the component is rendered. This allows for faster navigation by preparing the screen in advance.\n\n```tsx\nimport { Link } from 'expo-router';\n\nexport default function Page() {\n  return <Link href=\"/about\" prefetch />;\n}\n```\n\nWhen `prefetch` is set, Expo Router will attempt to render the target screen off-screen. The exact behavior depends on the type of navigator used:\n\n- **Expo Router Navigators**: Render the target screen off-screen to enable preloading.\n- **Custom Navigators**: May implement prefetching differently or not support it at all.\n\nCalls to `useRouter().prefetch()` from a preloaded screen are ignored until the screen opens. Add `router` to the effect dependencies to run the call again after the screen opens.\n\nWhen a screen is preloaded in a stack navigator, it will have a few more limitations:\n\n- It cannot use the imperative `router` API.\n- It cannot listen to events from the navigator (for example focus, tabPress, and so on).\n\nYou can call `useNavigation().setOptions()` from a preloaded screen. Options you set for that screen during preload, such as its header title, still apply when the screen opens.\n\nThe navigation object will be updated once you navigate to the screen. So if you have an event listener in a useEffect hook, and have a dependency on navigation, it will add any listeners when the screen is navigated to:\n\n```tsx\nconst navigation = useNavigation();\n\nuseEffect(() => {\n  const unsubscribe = navigation.addListener('tabPress', () => {\n    // do something\n  });\n\n  return () => {\n    unsubscribe();\n  };\n}, [navigation]);\n```",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Prefetching"
+    ],
+    "tags": [
+      "prefetching"
+    ],
+    "tokenCount": 361
+  },
+  {
+    "id": "expo-navigation.mdx-10",
+    "title": "Deep links",
+    "content": "Deep linking is when a URL opens a specific page in your app. Expo Router supports deep linking by default, so you can link to any page in your app with a URL from outside of your app, as you would inside your app with `Link`. This is especially useful for sharing links to specific pages in your app.\n\nOn web, deep linking is as simple as navigating to that specific URL in your web browser. On mobile, you define a `scheme` in your [app config](/workflow/configuration/) file, and this becomes the prefix for deep links into your app.\n\nAssuming your `scheme` is `myapp`, here are some examples of how you would link to a page in your app from a web page or another app:\n\n<FileTree\n  files={[\n    ['src/app/about.tsx', 'myapp://about'],\n    ['src/app/profile/index.tsx', 'myapp://profile'],\n    ['src/app/users/[username].tsx', 'myapp://users/evanbacon'],\n  ]}\n/>\n\nWith app links and universal links, you can also link to your app with an `https` URL. For more information, see [Universal linking](/linking/overview/#universal-linking).",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Deep links"
+    ],
+    "tags": [
+      "deep links"
+    ],
+    "tokenCount": 250
+  },
+  {
+    "id": "expo-navigation.mdx-11",
+    "title": "Anchor routes",
+    "content": "When opening a deep link to a page in your app, you will likely want back navigation to work as if the user navigated to the page from your home page. To do this, you can specify an `anchor` configuration, which defines the page in a layout that should be loaded before the deep linked page.\n\nConsider the following file structure:\n\n<FileTree\n  files={[\n    ['src/app/index.tsx'],\n    ['src/app/stack/index.tsx'],\n    ['src/app/stack/second.tsx'],\n    ['src/app/stack/\\_layout.tsx'],\n  ]}\n/>\n\n`stack` is a stack navigator, and `/stack/index` is always the first route in the stack.\n\nTo ensure that `/stack/index` is always loaded first, even if the user deep links to `/stack/second`, you can set the `anchor` in **src/app/stack/\\_layout.tsx**:\n\n```tsx\nexport const unstable_settings = {\n  // Ensure any route can link back to `/`\n  anchor: 'index',\n};\n```\n\nBy default, the `anchor` is only considered when deep linking and not during navigation within your app. However, you can use the `withAnchor` prop on `Link` to force the anchor route to be loaded when navigating directly into another stack inside your app.\n\nSo, if **src/app/index.tsx** contained a link to `/stack/second`, add the `withAnchor` prop to ensure that `/stack/index` is loaded first, which will cause the user to go back to `/stack/index` when they press the back button from `/stack/second`:\n\n```tsx\n<Link href=\"/stack/second\" withAnchor>\n  Go to second\n</Link>\n```\n\n> **info** If you are missing a back button when testing deep links, this can often be fixed by setting an `anchor`.",
+    "sourceUrl": "https://raw.githubusercontent.com/expo/expo/main/docs/pages/router/basics/navigation.mdx",
+    "framework": "expo",
+    "platform": "universal",
+    "docType": "guide",
+    "version": "sdk-50",
+    "breadcrumbs": [
+      "Anchor routes"
+    ],
+    "tags": [
+      "anchor routes"
+    ],
+    "tokenCount": 382
+  },
+  {
+    "id": "react-native-alert-0",
+    "title": "Example",
+    "content": "```SnackPlayer name=Alert%20Example&supportedPlatforms=ios,android\nimport {StyleSheet, Button, Alert} from 'react-native';\nimport {SafeAreaView, SafeAreaProvider} from 'react-native-safe-area-context';\n\nconst App = () => {\n  const createTwoButtonAlert = () =>\n    Alert.alert('Alert Title', 'My Alert Msg', [\n      {\n        text: 'Cancel',\n        onPress: () => console.log('Cancel Pressed'),\n        style: 'cancel',\n      },\n      {text: 'OK', onPress: () => console.log('OK Pressed')},\n    ]);\n\n  const createThreeButtonAlert = () =>\n    Alert.alert('Alert Title', 'My Alert Msg', [\n      {\n        text: 'Ask me later',\n        onPress: () => console.log('Ask me later pressed'),\n      },\n      {\n        text: 'Cancel',\n        onPress: () => console.log('Cancel Pressed'),\n        style: 'cancel',\n      },\n      {text: 'OK', onPress: () => console.log('OK Pressed')},\n    ]);\n\n  return (\n    <SafeAreaProvider>\n      <SafeAreaView style={styles.container}>\n        <Button title={'2-Button Alert'} onPress={createTwoButtonAlert} />\n        <Button title={'3-Button Alert'} onPress={createThreeButtonAlert} />\n      </SafeAreaView>\n    </SafeAreaProvider>\n  );\n};\n\nconst styles = StyleSheet.create({\n  container: {\n    flex: 1,\n    justifyContent: 'space-around',\n    alignItems: 'center',\n  },\n});\n\nexport default App;\n```",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Example"
+    ],
+    "tags": [
+      "example"
+    ],
+    "tokenCount": 326
+  },
+  {
+    "id": "react-native-alert-1",
+    "title": "iOS",
+    "content": "On iOS you can specify any number of buttons. Each button can optionally specify a style or be emphasized, available options are represented by the [AlertButtonStyle](#alertbuttonstyle-ios) enum and the `isPreferred` field on [AlertButton](alert#alertbutton).",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "iOS"
+    ],
+    "tags": [
+      "ios"
+    ],
+    "tokenCount": 56
+  },
+  {
+    "id": "react-native-alert-2",
+    "title": "Android",
+    "content": "On Android at most three buttons can be specified. Android has a concept of a neutral, negative and a positive button:\n\n- If you specify one button, it will be the 'positive' one (such as 'OK')\n- Two buttons mean 'negative', 'positive' (such as 'Cancel', 'OK')\n- Three buttons mean 'neutral', 'negative', 'positive' (such as 'Later', 'Cancel', 'OK')\n\nAlerts on Android can be dismissed by tapping outside of the alert box. It is disabled by default and can be enabled by providing an optional [AlertOptions](alert#alertoptions) parameter with the cancelable property set to `true` i.e.<br/>`{cancelable: true}`.\n\nThe cancel event can be handled by providing an `onDismiss` callback property inside the `options` parameter.",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Android"
+    ],
+    "tags": [
+      "android"
+    ],
+    "tokenCount": 172
+  },
+  {
+    "id": "react-native-alert-3",
+    "title": "Example <div className=\"label android\">Android</div>",
+    "content": "```SnackPlayer name=Alert%20Android%20Dissmissable%20Example&supportedPlatforms=android\nimport {StyleSheet, Button, Alert} from 'react-native';\nimport {SafeAreaView, SafeAreaProvider} from 'react-native-safe-area-context';\n\nconst showAlert = () =>\n  Alert.alert(\n    'Alert Title',\n    'My Alert Msg',\n    [\n      {\n        text: 'Cancel',\n        onPress: () => Alert.alert('Cancel Pressed'),\n        style: 'cancel',\n      },\n    ],\n    {\n      cancelable: true,\n      onDismiss: () =>\n        Alert.alert(\n          'This alert was dismissed by tapping outside of the alert dialog.',\n        ),\n    },\n  );\n\nconst App = () => (\n  <SafeAreaProvider>\n    <SafeAreaView style={styles.container}>\n      <Button title=\"Show alert\" onPress={showAlert} />\n    </SafeAreaView>\n  </SafeAreaProvider>\n);\n\nconst styles = StyleSheet.create({\n  container: {\n    flex: 1,\n    justifyContent: 'center',\n    alignItems: 'center',\n  },\n});\n\nexport default App;\n```\n\n---",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Android",
+      "Example <div className=\"label android\">Android</div>"
+    ],
+    "tags": [
+      "android",
+      "example <div classname=\"label android\">android</div>"
+    ],
+    "tokenCount": 230
+  },
+  {
+    "id": "react-native-alert-4",
+    "title": "`alert()`",
+    "content": "```tsx\nstatic alert (\n  title: string,\n  message?: string,\n  buttons?: AlertButton[],\n  options?: AlertOptions,\n);\n```\n\n**Parameters:**\n\n| Name                                                       | Type                               | Description                                                             |\n| ---------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------- |\n| title <div className=\"label basic required\">Required</div> | string                             | The dialog's title. Passing `null` or empty string will hide the title. |\n| message                                                    | string                             | An optional message that appears below the dialog's title.              |\n| buttons                                                    | [AlertButton](alert#alertbutton)[] | An optional array containing buttons configuration.                     |\n| options                                                    | [AlertOptions](alert#alertoptions) | An optional Alert configuration.                                        |\n\n---",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Reference",
+      "Methods",
+      "`alert()`"
+    ],
+    "tags": [
+      "reference",
+      "methods",
+      "`alert()`"
+    ],
+    "tokenCount": 157
+  },
+  {
+    "id": "react-native-alert-5",
+    "title": "`prompt()` <div className=\"label ios\">iOS</div>",
+    "content": "```tsx\nstatic prompt: (\n  title: string,\n  message?: string,\n  callbackOrButtons?: ((text: string) => void) | AlertButton[],\n  type?: AlertType,\n  defaultValue?: string,\n  keyboardType?: string,\n);\n```\n\nCreate and display a prompt to enter some text in form of Alert.\n\n**Parameters:**\n\n| Name                                                       | Type                                            | Description                                                                                                                                                                                           |\n| ---------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| title <div className=\"label basic required\">Required</div> | string                                          | The dialog's title.                                                                                                                                                                                   |\n| message                                                    | string                                          | An optional message that appears above the text input.                                                                                                                                                |\n| callbackOrButtons                                          | function<hr/>[AlertButton](alert#alertbutton)[] | If passed a function, it will be called with the prompt's value<br/>`(text: string) => void`, when the user taps 'OK'.<hr/>If passed an array, buttons will be configured based on the array content. |\n| type                                                       | [AlertType](alert#alerttype-ios)                | This configures the text input.                                                                                                                                                                       |\n| defaultValue                                               | string                                          | The default text in text input.                                                                                                                                                                       |\n| keyboardType                                               | string                                          | The keyboard type of first text field (if exists). One of TextInput [keyboardTypes](textinput#keyboardtype).                                                                                          |\n| options                                                    | [AlertOptions](alert#alertoptions)              | An optional Alert configuration.                                                                                                                                                                      |\n\n---",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Reference",
+      "Methods",
+      "`prompt()` <div className=\"label ios\">iOS</div>"
+    ],
+    "tags": [
+      "reference",
+      "methods",
+      "`prompt()` <div classname=\"label ios\">ios</div>"
+    ],
+    "tokenCount": 311
+  },
+  {
+    "id": "react-native-alert-6",
+    "title": "AlertButtonStyle <div className=\"label ios\">iOS</div>",
+    "content": "An iOS Alert button style.\n\n| Type |\n| ---- |\n| enum |\n\n**Constants:**\n\n| Value           | Description               |\n| --------------- | ------------------------- |\n| `'default'`     | Default button style.     |\n| `'cancel'`      | Cancel button style.      |\n| `'destructive'` | Destructive button style. |\n\n---",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Reference",
+      "Type Definitions",
+      "AlertButtonStyle <div className=\"label ios\">iOS</div>"
+    ],
+    "tags": [
+      "reference",
+      "type definitions",
+      "alertbuttonstyle <div classname=\"label ios\">ios</div>"
+    ],
+    "tokenCount": 74
+  },
+  {
+    "id": "react-native-alert-7",
+    "title": "AlertType <div className=\"label ios\">iOS</div>",
+    "content": "An iOS Alert type.\n\n| Type |\n| ---- |\n| enum |\n\n**Constants:**\n\n| Value              | Description                  |\n| ------------------ | ---------------------------- |\n| `'default'`        | Default alert with no inputs |\n| `'plain-text'`     | Plain text input alert       |\n| `'secure-text'`    | Secure text input alert      |\n| `'login-password'` | Login and password alert     |\n\n---",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Reference",
+      "Type Definitions",
+      "AlertType <div className=\"label ios\">iOS</div>"
+    ],
+    "tags": [
+      "reference",
+      "type definitions",
+      "alerttype <div classname=\"label ios\">ios</div>"
+    ],
+    "tokenCount": 87
+  },
+  {
+    "id": "react-native-alert-8",
+    "title": "AlertButton",
+    "content": "An object describing the configuration of a button in the alert.\n\n| Type             |\n| ---------------- |\n| array of objects |\n\n**Objects properties:**\n\n| Name                                             | Type                                           | Description                                                                    |\n| ------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------ |\n| text                                             | string                                         | Button label.                                                                  |\n| onPress                                          | function                                       | Callback function when button is pressed.                                      |\n| style <div className=\"label ios\">iOS</div>       | [AlertButtonStyle](alert#alertbuttonstyle-ios) | Button style, on Android this property will be ignored.                        |\n| isPreferred <div className=\"label ios\">iOS</div> | boolean                                        | Whether button should be emphasized, on Android this property will be ignored. |\n\n---",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Reference",
+      "Type Definitions",
+      "AlertButton"
+    ],
+    "tags": [
+      "reference",
+      "type definitions",
+      "alertbutton"
+    ],
+    "tokenCount": 151
+  },
+  {
+    "id": "react-native-alert-9",
+    "title": "AlertOptions",
+    "content": "| Type   |\n| ------ |\n| object |\n\n**Properties:**\n\n| Name                                                    | Type     | Description                                                                                                               |\n| ------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |\n| cancelable <div className=\"label android\">Android</div> | boolean  | Defines if alert can be dismissed by tapping outside of the alert box.                                                    |\n| userInterfaceStyle <div className=\"label ios\">iOS</div> | string   | The interface style used for the alert, can be set to `light` or `dark`, otherwise the default system style will be used. |\n| onDismiss <div className=\"label android\">Android</div>  | function | Callback function fired when alert has been dismissed.                                                                    |",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react-native-website/main/docs/alert.md",
+    "framework": "react-native",
+    "platform": "universal",
+    "docType": "api",
+    "version": "0.74",
+    "breadcrumbs": [
+      "Reference",
+      "Type Definitions",
+      "AlertOptions"
+    ],
+    "tags": [
+      "reference",
+      "type definitions",
+      "alertoptions"
+    ],
+    "tokenCount": 145
+  }
+]

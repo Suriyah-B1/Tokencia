@@ -36,6 +36,7 @@
     "expo-system-ui": "~56.0.5",
     "expo-web-browser": "~56.0.5",
     "js-tiktoken": "^1.0.21",
+    "minisearch": "^7.2.0",
     "nativewind": "latest",
     "react": "19.2.3",
     "react-dom": "19.2.3",
