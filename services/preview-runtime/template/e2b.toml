@@ -1,0 +1,2 @@
+# template_id is filled in automatically by the first `e2b template build`
+dockerfile = "e2b.Dockerfile"
