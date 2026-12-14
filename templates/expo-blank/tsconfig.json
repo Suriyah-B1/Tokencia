@@ -1,0 +1,23 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
+    "types": ["node"],
+    "paths": {
+      "@/*": ["./*"],
+      "web-tree-sitter": ["./node_modules/web-tree-sitter/web-tree-sitter.d.ts"],
+      "better-sqlite3": ["./node_modules/@types/better-sqlite3/index.d.ts"]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".expo/types/**/*.ts",
+
+    "expo-env.d.ts",
+    "css-env.d.ts",
+    "nativewind-env.d.ts"
+  ]
+}
