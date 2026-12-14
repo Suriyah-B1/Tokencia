@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-const queryCache = new Map();
+const queryCache = new WeakMap();
 
 function getCachedQuery(language, querySource) {
-  const langName = language.name || language.id || 'unknown';
-  const cacheKey = `${langName}:${querySource}`;
-  
-  if (!queryCache.has(cacheKey)) {
-    queryCache.set(cacheKey, new Query(language, querySource));
+  let langCache = queryCache.get(language);
+  if (!langCache) {
+    langCache = new Map();
+    queryCache.set(language, langCache);
   }
-  return queryCache.get(cacheKey);
+  
+  if (!langCache.has(querySource)) {
+    langCache.set(querySource, new Query(language, querySource));
+  }
+  return langCache.get(querySource);
 }
-
 
 const fs = require('node:fs');
 const { performance } = require('node:perf_hooks');

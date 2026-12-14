@@ -8,16 +8,19 @@ import { profileStageAsync, profileMerge, profilePattern, profileStage } from '.
 import { ALL_NODES_QUERY, JAVASCRIPT_QUERIES } from './queries';
 import { FileAnalysis, SupportedLanguage, SymbolRecord } from './types';
 
-const queryCache = new Map<string, any>();
+const queryCache = new WeakMap<any, Map<string, any>>();
 
 function getCachedQuery(language: any, querySource: string): any {
-  const langName = (language as any).name || (language as any).id || 'unknown';
-  const cacheKey = `${langName}:${querySource}`;
-  
-  if (!queryCache.has(cacheKey)) {
-    queryCache.set(cacheKey, new Query(language, querySource));
+  let langCache = queryCache.get(language);
+  if (!langCache) {
+    langCache = new Map<string, any>();
+    queryCache.set(language, langCache);
   }
-  return queryCache.get(cacheKey);
+  
+  if (!langCache.has(querySource)) {
+    langCache.set(querySource, new Query(language, querySource));
+  }
+  return langCache.get(querySource);
 }
 
 const LANGUAGE_FILES: Record<SupportedLanguage, string> = {
@@ -461,9 +464,7 @@ function queryMatches(
     throw new Error(`Tree-sitter query failed for ${languageName}: ${querySource}`, {
       cause: error,
     });
-  } finally {
-    query?.delete();
-  }
+  } 
 }
 
 function queryCaptures(
