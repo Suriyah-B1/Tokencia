@@ -1,3 +1,4 @@
+import { packContext } from '../budget/packer';
 import { FallbackLlmRouter } from './llm-router';
 import { createOrchestrator } from './orchestrator';
 import type { ToolDefinition } from './types';
@@ -99,19 +100,44 @@ export async function createAgent(workspacePath: string, onEvent?: (event: { typ
       },
       execute: async (args) => {
         const query = args.query as string;
-        // Use our File Selector to find the top 4 most relevant files
-        const ranked = rankFiles(indexer, { task: query, maxFiles: 4 });
-        
-        if (ranked.length === 0) return "No matching files found.";
-        
-        let results = '';
-        for (const file of ranked) {
-           try {
-             const content = await fs.readFile(path.resolve(workspacePath, file.path), 'utf-8');
-             results += `--- File: ${file.path} ---\n${content}\n\n`;
-           } catch(e) {}
-        }
-        return results;
+        const ranked = rankFiles(indexer, { task: query, maxFiles: 6 });
+
+        if (ranked.length === 0) return 'No matching files found.';
+
+        // Cap each file to ~1500 tokens (~6000 chars) before budgeting
+        const MAX_CHARS_PER_FILE = 6000;
+        const contentByPath = new Map<string, string>();
+
+        await Promise.all(
+          ranked.map(async (file) => {
+            try {
+              const fullPath = path.resolve(workspacePath, file.path);
+              if (!fullPath.startsWith(workspacePath)) return;
+              let content = await fs.readFile(fullPath, 'utf-8');
+              if (content.length > MAX_CHARS_PER_FILE) {
+                content = content.slice(0, MAX_CHARS_PER_FILE) + '\n...[truncated]';
+              }
+              contentByPath.set(file.path, content);
+            } catch {
+              // Skip unreadable files
+            }
+          })
+        );
+
+        const readableRanked = ranked.filter((f) => contentByPath.has(f.path));
+        if (readableRanked.length === 0) return 'No readable matching files found.';
+
+        // Route through Token Budget Manager
+        const budgeted = packContext(
+          readableRanked,
+          (filePath) => contentByPath.get(filePath) ?? '',
+          { maxTokens: 6000, charsPerToken: 4 }
+        );
+
+        return (
+          budgeted.formattedContext ||
+          'No relevant file content fit within the token budget.'
+        );
       }
     },
     {
