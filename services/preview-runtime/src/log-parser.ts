@@ -84,13 +84,17 @@ export function parseLogErrors(rawLog: string): StructuredError[] {
     }
 
     // 2) Metro module resolution errors (multi-line block)
-    const resolveMatch = trimmed.match(/Unable to resolve module (.+?) from (.+?):?/);
+    const resolveMatch = trimmed.match(/Unable to resolve module (.+?) from ([^\s:]+):?/);
     if (resolveMatch) {
-      const detail = lines[i + 1]?.trim() || '';
+      const next = lines[i + 1]?.trim() || '';
+      const detail =
+        next && !/^.+?\.(?:tsx?|jsx?|json):\d+:\d+/.test(next) && !/^(?:Error|ERROR):/.test(next)
+          ? next
+          : '';
       push({
         type: 'metro',
         severity: 'error',
-        message: `${trimmed}${detail ? ` ? ${detail}` : ''}`.slice(0, 1000),
+        message: `${trimmed}${detail ? ` — ${detail}` : ''}`.slice(0, 1000),
         file: normalizePath(resolveMatch[2]),
         raw,
       });

@@ -58,7 +58,7 @@ export class LogsService {
     }
     lines = bounded;
 
-    const sliced = sinceLine > 0 ? lines.slice(Math.max(0, sinceLine - 1)) : lines;
+    const sliced = sinceLine > 0 ? lines.slice(sinceLine) : lines;
     const errors = parseLogErrors(sliced.join('\n'));
 
     return {
