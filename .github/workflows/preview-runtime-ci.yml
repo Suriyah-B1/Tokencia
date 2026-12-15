@@ -1,0 +1,53 @@
+name: preview-runtime CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/preview-runtime/**'
+      - '.github/workflows/preview-runtime-ci.yml'
+  pull_request:
+    paths:
+      - 'services/preview-runtime/**'
+      - '.github/workflows/preview-runtime-ci.yml'
+
+concurrency:
+  group: preview-runtime-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: typecheck + test + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/preview-runtime
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+        env:
+          E2B_API_KEY: ci-dummy
+          EXPO_TOKEN: ci-dummy
+          API_TOKEN: ci-dummy-token-16-chars
+          PREVIEW_TOKEN_SECRET: ci-dummy-secret-16-chars
+          REDIS_URL: ''
+
+      - name: Build
+        run: pnpm build
