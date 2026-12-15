@@ -1,4 +1,5 @@
 import type { PreviewGateMode } from './validation.types';
+import type { CleanupMode } from './cleanup.types';
 import { validateConfig } from './config.validator';
 
 export const isProd = process.env.NODE_ENV === 'production';
@@ -14,6 +15,13 @@ function normalizeGateMode(raw: string | undefined): PreviewGateMode {
   if (v === 'hybrid' || v === 'strict' || v === 'permissive') return v;
   if (v) console.warn(`[config] unknown PREVIEW_GATE_MODE="${raw}" — defaulting to "hybrid"`);
   return 'hybrid';
+}
+
+function resolveCleanupMode(raw: string | undefined, hasRedis: boolean): CleanupMode {
+  const v = (raw || '').trim().toLowerCase();
+  if (v === 'bullmq' || v === 'reconciler' || v === 'disabled') return v;
+  if (isProd && hasRedis) return 'bullmq';
+  return 'reconciler';
 }
 
 function int(raw: string | undefined, fallback: number, min = 0): number {
@@ -33,13 +41,14 @@ function bool(raw: string | undefined, fallback: boolean): boolean {
 const apiToken = req('API_TOKEN');
 const previewTokenSecret = req('PREVIEW_TOKEN_SECRET');
 const groqApiKey = process.env.GROQ_API_KEY || '';
+const redisUrl = process.env.REDIS_URL || '';
 
 export const config = {
   port: Number(process.env.PORT || 3001),
   e2bApiKey: req('E2B_API_KEY'),
   expoToken: req('EXPO_TOKEN'),
   template: process.env.E2B_TEMPLATE || 'expo-preview-v1',
-  redisUrl: process.env.REDIS_URL || '',
+  redisUrl,
   apiToken,
   previewTokenSecret,
   sessionTtlSeconds: Number(process.env.SESSION_TTL_SECONDS || 1800),
@@ -51,7 +60,6 @@ export const config = {
   previewGateMode: normalizeGateMode(process.env.PREVIEW_GATE_MODE),
   appDir: '/home/user/app',
 
-  // Graceful shutdown
   shutdownGraceMs: int(process.env.SHUTDOWN_GRACE_MS, 10_000, 1_000),
 
   // Groq LLM
@@ -72,9 +80,16 @@ export const config = {
   repairMaxFilesInPrompt: int(process.env.REPAIR_MAX_FILES_IN_PROMPT, 10, 1),
   repairMaxFileChars: int(process.env.REPAIR_MAX_FILE_CHARS, 60_000, 1_000),
   repairMaxTotalInputChars: int(process.env.REPAIR_MAX_TOTAL_INPUT_CHARS, 300_000, 10_000),
+
+  // Cleanup worker (BullMQ / in-process reconciler)
+  cleanupMode: resolveCleanupMode(process.env.CLEANUP_MODE, Boolean(redisUrl)),
+  cleanupIntervalSeconds: int(process.env.CLEANUP_INTERVAL_SECONDS, 60, 5),
+  cleanupWorkerConcurrency: int(process.env.CLEANUP_WORKER_CONCURRENCY, 1, 1),
+  cleanupJobAttempts: int(process.env.CLEANUP_JOB_ATTEMPTS, 3, 1),
+  cleanupRetentionSuccess: int(process.env.CLEANUP_RETENTION_SUCCESS, 50, 1),
+  cleanupRetentionFailed: int(process.env.CLEANUP_RETENTION_FAILED, 100, 1),
 };
 
-// Validate assembled config. In prod, any error is fatal — fail fast at boot.
 const validation = validateConfig({
   isProd,
   env: process.env as Record<string, string | undefined>,
@@ -85,13 +100,9 @@ const validation = validateConfig({
   repairEnabled: config.repairEnabled,
 });
 
-for (const w of validation.warnings) {
-  console.warn(`[config] ${w}`);
-}
+for (const w of validation.warnings) console.warn(`[config] ${w}`);
 if (validation.errors.length > 0) {
-  for (const e of validation.errors) {
-    console.error(`[config] FATAL: ${e}`);
-  }
+  for (const e of validation.errors) console.error(`[config] FATAL: ${e}`);
   if (isProd) {
     throw new Error(
       `Invalid configuration in production (${validation.errors.length} error(s)) — see logs above`,

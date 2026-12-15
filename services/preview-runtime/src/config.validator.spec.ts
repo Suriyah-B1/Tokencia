@@ -121,4 +121,20 @@ describe('validateConfig', () => {
     expect(r.errors).toEqual([]);
     expect(r.warnings.some((w) => w.includes('PORT'))).toBe(true);
   });
+    it('prod invalid CLEANUP_MODE → error', () => {
+    const r = validateConfig({
+      ...base,
+      isProd: true,
+      redisUrl: 'redis://localhost:6379',
+      groqApiKey: 'gsk_test',
+      env: { CLEANUP_MODE: 'bogus' },
+    });
+    expect(r.errors.some((e) => e.includes('CLEANUP_MODE'))).toBe(true);
+  });
+
+  it('dev invalid CLEANUP_MODE → warning only', () => {
+    const r = validateConfig({ ...base, env: { CLEANUP_MODE: 'bogus' } });
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.some((w) => w.includes('CLEANUP_MODE'))).toBe(true);
+  });
 });
