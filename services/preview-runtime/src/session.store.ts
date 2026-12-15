@@ -1,6 +1,7 @@
 import Redis from 'ioredis';
 import { config, isProd } from './config';
 import type { ValidationSummary } from './validation.types';
+import type { RepairSummary } from './repair.types';
 
 export type SessionStatus = 'starting' | 'ready' | 'failed' | 'stopped';
 export interface SessionRecord {
@@ -14,6 +15,7 @@ export interface SessionRecord {
   error?: string;
   idempotencyKey?: string;
   lastValidation?: ValidationSummary;
+  lastRepair?: RepairSummary;
 }
 
 export class SessionStore {

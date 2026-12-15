@@ -87,6 +87,7 @@ export class SessionsController {
       previewAvailable: gate.allowed,
       validationStatus: gate.status,
       validation: s.lastValidation ?? null,
+      lastRepair: s.lastRepair ?? null,
       previewUrl,
       expUrl,
       previewToken,

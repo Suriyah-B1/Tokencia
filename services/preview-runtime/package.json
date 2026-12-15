@@ -20,10 +20,12 @@
     "@nestjs/platform-fastify": "^12.6.3",
     "dotenv": "^18.0.10",
     "e2b": "^2.67.1",
+    "groq-sdk": "^1.6.0",
     "ioredis": "^6.1.1",
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@nestjs/testing": "^12.6.3",

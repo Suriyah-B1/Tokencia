@@ -9,12 +9,17 @@ import { LogsController } from './logs.controller';
 import { LogsService } from './logs.service';
 import { ValidationController } from './validation.controller';
 import { ValidationService } from './validation.service';
+import { RepairController } from './repair.controller';
+import { RepairService } from './repair.service';
+import { LLM_PROVIDER, GroqLlmProvider } from './llm-provider';
+import { config } from './config';
 import { AppError } from './errors';
 
 @Catch()
 export class GlobalErrorFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse();
+
     if (exception instanceof AppError) {
       const error: Record<string, unknown> = {
         code: exception.code,
@@ -24,11 +29,13 @@ export class GlobalErrorFilter implements ExceptionFilter {
       if (exception.details !== undefined) error.details = exception.details;
       return res.status(exception.status).send({ error });
     }
+
     if (exception instanceof HttpException) {
       return res.status(exception.getStatus()).send({
         error: { code: 'HTTP_ERROR', message: exception.message, retryable: false },
       });
     }
+
     return res.status(500).send({
       error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error', retryable: true },
     });
@@ -36,13 +43,21 @@ export class GlobalErrorFilter implements ExceptionFilter {
 }
 
 @Module({
-  controllers: [SessionsController, LogsController, HealthController, ValidationController],
+  controllers: [
+    SessionsController,
+    LogsController,
+    HealthController,
+    ValidationController,
+    RepairController,
+  ],
   providers: [
     SessionStore,
     SessionsService,
     LogsService,
     ReconcilerService,
     ValidationService,
+    RepairService,
+    { provide: LLM_PROVIDER, useFactory: () => new GroqLlmProvider(config) },
     { provide: APP_FILTER, useClass: GlobalErrorFilter },
   ],
 })
