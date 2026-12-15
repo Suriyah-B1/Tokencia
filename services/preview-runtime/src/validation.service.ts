@@ -1,3 +1,9 @@
+import {
+  withSpan,
+  validationRuns,
+  validationDurationMs,
+  validationDiagnostics,
+} from './observability';
 import { Injectable, Logger } from '@nestjs/common';
 import { Sandbox } from 'e2b';
 import { SessionStore } from './session.store';
@@ -51,7 +57,18 @@ export class ValidationService {
     const key = `${tenantId}:${sessionId}`;
     const existing = this.inFlight.get(key);
     if (existing) return existing;
-    const p = this.runValidation(tenantId, sessionId).finally(() => this.inFlight.delete(key));
+    const p = withSpan(
+      'validation.validate',
+      { 'session.id': sessionId },
+      async (span) => {
+        const result = await this.runValidation(tenantId, sessionId);
+        span.setAttribute('validation.valid', result.valid);
+        span.setAttribute('validation.error_count', result.errorCount);
+        span.setAttribute('validation.warning_count', result.warningCount);
+        span.setAttribute('validation.runner_error', result.runnerError);
+        return result;
+      },
+    ).finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, p);
     return p;
   }
@@ -148,6 +165,13 @@ export class ValidationService {
       durationMs,
     };
     await this.persistSummary(sessionId, summary);
+
+    validationRuns.add(1, {
+      outcome: exitCode === 0 ? 'valid' : runnerError ? 'runner_error' : 'invalid',
+    });
+    validationDurationMs.record(durationMs);
+    if (diagnostics.length > 0) validationDiagnostics.add(diagnostics.length);
+
 
     return {
       sessionId,

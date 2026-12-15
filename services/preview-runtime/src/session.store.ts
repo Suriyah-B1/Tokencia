@@ -57,10 +57,15 @@ export class SessionStore implements OnApplicationShutdown {
         const quitPromise = this.redis.quit().catch((e: any) => {
           console.warn(`[SessionStore] redis.quit() failed: ${e?.message || e}`);
         });
-        const timeoutPromise = new Promise<void>((resolve) =>
-          setTimeout(resolve, REDIS_QUIT_TIMEOUT_MS),
-        );
-        await Promise.race([quitPromise, timeoutPromise]);
+        let timer: NodeJS.Timeout | undefined;
+        const timeoutPromise = new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, REDIS_QUIT_TIMEOUT_MS);
+        });
+        try {
+          await Promise.race([quitPromise, timeoutPromise]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
         try {
           this.redis.disconnect();
         } catch {

@@ -1,3 +1,10 @@
+import {
+  withSpan,
+  repairRuns,
+  repairAttempts,
+  repairDurationMs,
+  repairRollbacks,
+} from './observability';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Sandbox } from 'e2b';
 import { SessionStore } from './session.store';
@@ -55,7 +62,26 @@ export class RepairService {
     const existing = this.inFlight.get(key);
     if (existing) return existing;
 
-    const p = this.runRepair(tenantId, sessionId, options).finally(() => this.inFlight.delete(key));
+    const p = withSpan(
+      'repair.run',
+      {
+        'session.id': sessionId,
+        'repair.max_attempts': options.maxAttempts ?? config.repairMaxAttempts,
+      },
+      async (span) => {
+        const result = await this.runRepair(tenantId, sessionId, options);
+        span.setAttribute('repair.success', result.success);
+        span.setAttribute('repair.attempts', result.attempts.length);
+        span.setAttribute('repair.rolled_back', result.rolledBack);
+        repairRuns.add(1, {
+          outcome: result.success ? 'success' : result.rolledBack ? 'rolled_back' : 'failed',
+        });
+        repairAttempts.record(result.attempts.length);
+        repairDurationMs.record(result.durationMs);
+        if (result.rolledBack) repairRollbacks.add(1);
+        return result;
+      },
+    ).finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, p);
     return p;
   }

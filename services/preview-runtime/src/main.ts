@@ -1,21 +1,31 @@
 import 'dotenv/config';
+// Telemetry MUST be imported before any library that will be auto-instrumented
+// (Fastify, ioredis, http/fetch). Its top-level code registers the OTel SDK.
+import './telemetry';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module';
-import { config } from './config';
+import { config, isProd } from './config';
+import { JsonLogger } from './json-logger';
+import { requestIdHook } from './request-id';
+import { shutdownTelemetry } from './telemetry';
 
 async function bootstrap() {
   process.env.E2B_API_KEY = config.e2bApiKey;
 
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter());
+  const app = await NestFactory.create<NestFastifyApplication>(
+    AppModule,
+    new FastifyAdapter(),
+    {
+      // Structured JSON logs in prod; Nest's pretty logger in dev.
+      logger: isProd ? new JsonLogger() : undefined,
+    },
+  );
 
-  // NOTE: we deliberately do NOT call app.enableShutdownHooks() — it registers
-  // SIGTERM/SIGINT handlers that call app.close() without logging or timeout.
-  // We install our own handler (setupShutdown) for full control. app.close()
-  // still fires all OnModuleDestroy / OnApplicationShutdown hooks on providers.
-  // SessionStore uses OnApplicationShutdown so Redis stays open until Fastify
-  // has drained in-flight requests.
+  // Install x-request-id echo + generation on the underlying Fastify instance.
+  const fastify = app.getHttpAdapter().getInstance() as any;
+  fastify.addHook('onRequest', requestIdHook);
 
   await app.listen(config.port, '0.0.0.0');
   console.log(`preview-runtime listening on http://localhost:${config.port}`);
@@ -37,7 +47,6 @@ function setupShutdown(app: NestFastifyApplication) {
       `[shutdown] ${signal} received; draining in-flight requests (grace ${config.shutdownGraceMs}ms)`,
     );
 
-    // Race: Fastify's close() waits for in-flight requests; the timeout caps the wait.
     const closePromise = app
       .close()
       .then(() => {
@@ -58,6 +67,17 @@ function setupShutdown(app: NestFastifyApplication) {
 
     await Promise.race([closePromise, timeoutPromise]);
 
+    // Flush telemetry (spans/metrics). Best-effort with a 3s cap so a hung
+    // collector cannot prevent shutdown.
+    try {
+      await Promise.race([
+        shutdownTelemetry(),
+        new Promise<void>((resolve) => setTimeout(resolve, 3_000)),
+      ]);
+    } catch (e: any) {
+      console.error(`[shutdown] telemetry flush error: ${e?.message || e}`);
+    }
+
     console.log('[shutdown] exit');
     process.exit(0);
   };
@@ -66,14 +86,10 @@ function setupShutdown(app: NestFastifyApplication) {
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
   process.on('unhandledRejection', (reason) => {
-    // Per Node best practice: log, don't kill — a single rejected promise should not
-    // take down all active sessions. Monitoring should alert on these.
     console.error('[unhandledRejection]', reason);
   });
 
   process.on('uncaughtException', (err) => {
-    // An uncaught synchronous exception leaves the process in an undefined state.
-    // Attempt graceful shutdown, then exit non-zero.
     console.error('[uncaughtException]', err);
     process.exitCode = 1;
     void shutdown('uncaughtException');

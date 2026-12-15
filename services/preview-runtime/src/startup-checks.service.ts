@@ -22,11 +22,13 @@ export class StartupChecksService implements OnApplicationBootstrap {
     }
 
     const start = Date.now();
+    let timer: NodeJS.Timeout | undefined;
+    const timeoutPromise = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), PING_TIMEOUT_MS);
+    });
+
     try {
-      const ok = await Promise.race([
-        this.store.ping(),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), PING_TIMEOUT_MS)),
-      ]);
+      const ok = await Promise.race([this.store.ping(), timeoutPromise]);
       if (ok) {
         this.logger.log(`Redis reachable (${Date.now() - start}ms)`);
         return;
@@ -39,6 +41,8 @@ export class StartupChecksService implements OnApplicationBootstrap {
         throw new Error(`Startup check failed: Redis unreachable — ${msg}`);
       }
       this.logger.warn(`Redis unreachable (non-fatal in dev): ${msg}`);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 }
