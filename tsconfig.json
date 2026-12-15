@@ -15,9 +15,14 @@
     "**/*.ts",
     "**/*.tsx",
     ".expo/types/**/*.ts",
-
     "expo-env.d.ts",
     "css-env.d.ts",
     "nativewind-env.d.ts"
+  ],
+  "exclude": [
+    "services/preview-runtime/**",
+    "src/app.module.ts",
+    "node_modules",
+    "dist"
   ]
 }
