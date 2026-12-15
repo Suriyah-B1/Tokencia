@@ -80,20 +80,26 @@ export class SessionsService {
       return res;
     };
 
-    await run(`mkdir -p ${config.appDir}`);
+    // Always scaffold a known-good TypeScript Expo app first, regardless of whether
+    // caller-supplied files are present. The scaffold provides an SDK-aligned
+    // package.json, tsconfig.json, and typescript — all required for validation.
+    this.logger.log(`[${sessionId}] scaffolding expo app (blank-typescript)`);
+    await run(
+      `cd /home/user && rm -rf app && npx --yes create-expo-app@latest app --template blank-typescript --no-install`,
+      300_000
+    );
 
+    // Overlay caller/AI files onto the scaffold, but never replace package.json —
+    // the scaffold's dependency set is version-aligned with the Expo SDK.
     if (files && Object.keys(files).length > 0) {
       for (const [path, content] of Object.entries(files)) {
+        if (path === 'package.json') continue;
         await sbx.files.write(`${config.appDir}/${path}`, content);
       }
-      this.logger.log(`[${sessionId}] installing dependencies`);
-      await run(`cd ${config.appDir} && pnpm install --no-frozen-lockfile`, 300_000);
-    } else {
-      this.logger.log(`[${sessionId}] scaffolding expo app`);
-      await run(`cd /home/user && rm -rf app && npx --yes create-expo-app@latest app --template blank --no-install`, 300_000);
-      this.logger.log(`[${sessionId}] installing dependencies`);
-      await run(`cd ${config.appDir} && pnpm install --no-frozen-lockfile`, 300_000);
     }
+
+    this.logger.log(`[${sessionId}] installing dependencies`);
+    await run(`cd ${config.appDir} && pnpm install --no-frozen-lockfile`, 300_000);
 
     this.logger.log(`[${sessionId}] starting expo tunnel`);
     await sbx.commands.run(
@@ -106,7 +112,11 @@ export class SessionsService {
     while (Date.now() < deadline) {
       const out = await sbx.commands.run('cat /tmp/expo.log 2>/dev/null || true', { timeoutMs: 10_000 });
       const log = this.redact((out.stdout || '').replace(/\x1b\[[0-9;]*m/g, ''));
-      const m = log.match(/(?:exp:\/\/|exps:\/\/|https:\/\/[^\s'"]+\.on\.expo\.app)[^\s'"]*/);      if (m) { expUrl = m[0]; break; }
+      const m = log.match(/(?:exp:\/\/|exps:\/\/|https:\/\/[^\s'"]+\.on\.expo\.app)[^\s'"]*/);
+      if (m) {
+        expUrl = m[0];
+        break;
+      }
       if (/CommandError|authentication failed|invalid.*token/i.test(log)) {
         throw new Error(`Expo tunnel error. Log tail:\n${log.slice(-1000)}`);
       }

@@ -1,3 +1,5 @@
+import { ValidationController } from './validation.controller';
+import { ValidationService } from './validation.service';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { SessionsController } from './sessions.controller';
@@ -30,12 +32,13 @@ export class GlobalErrorFilter implements ExceptionFilter {
 }
 
 @Module({
-  controllers: [SessionsController, LogsController, HealthController],
+  controllers: [SessionsController, LogsController, HealthController,ValidationController],
   providers: [
     SessionStore,
     SessionsService,
     LogsService,
     ReconcilerService,
+    ValidationService,
     { provide: APP_FILTER, useClass: GlobalErrorFilter },
   ],
 })
