@@ -5,6 +5,8 @@ import { SessionsService } from './sessions.service';
 import { SessionStore } from './session.store';
 import { ReconcilerService } from './reconciler.service';
 import { HealthController } from './health.controller';
+import { LogsController } from './logs.controller';
+import { LogsService } from './logs.service';
 import { AppError } from './errors';
 
 @Catch()
@@ -28,10 +30,11 @@ export class GlobalErrorFilter implements ExceptionFilter {
 }
 
 @Module({
-  controllers: [SessionsController, HealthController],
+  controllers: [SessionsController, LogsController, HealthController],
   providers: [
     SessionStore,
     SessionsService,
+    LogsService,
     ReconcilerService,
     { provide: APP_FILTER, useClass: GlobalErrorFilter },
   ],
