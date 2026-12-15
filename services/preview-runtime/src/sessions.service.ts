@@ -101,6 +101,30 @@ export class SessionsService {
     this.logger.log(`[${sessionId}] installing dependencies`);
     await run(`cd ${config.appDir} && pnpm install --no-frozen-lockfile`, 300_000);
 
+    // Install web preview dependencies so the same tunnel URL serves an
+    // iframe-embeddable web app in a browser. expo install resolves
+    // SDK-compatible versions of react-native-web, react-dom, and
+    // @expo/metro-runtime automatically.
+    this.logger.log(`[${sessionId}] installing web preview deps`);
+    const webInstallStart = Date.now();
+    await run(
+      `cd ${config.appDir} && npx --yes expo install react-native-web react-dom @expo/metro-runtime`,
+      300_000
+    );
+    this.logger.log(`[${sessionId}] web preview deps installed in ${Date.now() - webInstallStart}ms`);
+
+    // Defense against silent failure: expo install can exit 0 even when a package
+    // is not added (version mismatch warnings). If react-native-web is missing,
+    // the tunnel URL will serve a "not supported" page — fail provision so the
+    // caller gets a clear error rather than a broken iframe.
+    const verify = await sbx.commands.run(
+      `grep -q '"react-native-web"' ${config.appDir}/package.json && echo OK || echo MISSING`,
+      { timeoutMs: 5_000 }
+    );
+    if (!(verify.stdout || '').includes('OK')) {
+      throw new Error('expo install completed but react-native-web is missing from package.json');
+    }
+
     this.logger.log(`[${sessionId}] starting expo tunnel`);
     await sbx.commands.run(
       `bash -lc 'export EXPO_NO_TELEMETRY=1 EXPO_TOKEN="${config.expoToken}"; cd ${config.appDir} && npx expo start --tunnel --port 8081 < /dev/null > /tmp/expo.log 2>&1'`,
@@ -114,7 +138,7 @@ export class SessionsService {
       const log = this.redact((out.stdout || '').replace(/\x1b\[[0-9;]*m/g, ''));
       const m = log.match(/(?:exp:\/\/|exps:\/\/|https:\/\/[^\s'"]+\.on\.expo\.app)[^\s'"]*/);
       if (m) {
-        expUrl = m[0];
+        expUrl = m[0].trim();
         break;
       }
       if (/CommandError|authentication failed|invalid.*token/i.test(log)) {

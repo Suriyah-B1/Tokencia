@@ -38,6 +38,9 @@ export const config = {
   previewGateMode: normalizeGateMode(process.env.PREVIEW_GATE_MODE),
   appDir: '/home/user/app',
 
+  // Graceful shutdown
+  shutdownGraceMs: int(process.env.SHUTDOWN_GRACE_MS, 10_000, 1_000),
+
   // Groq LLM
   groqApiKey: process.env.GROQ_API_KEY || '',
   groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',

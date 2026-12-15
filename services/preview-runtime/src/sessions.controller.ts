@@ -7,6 +7,14 @@ import { config } from './config';
 import { evaluatePreviewGate } from './preview-gate';
 import type { SessionRecord } from './session.store';
 
+type WebPreviewReason = 'validation_blocked' | 'no_preview_url' | 'non_https_url' | null;
+
+interface WebPreviewState {
+  available: boolean;
+  url: string | null;
+  reason: WebPreviewReason;
+}
+
 @UseGuards(AuthGuard)
 @Controller('sessions')
 export class SessionsController {
@@ -35,21 +43,32 @@ export class SessionsController {
     if (!s) throw new NotFoundException('session not found');
 
     const gate = evaluatePreviewGate(s.lastValidation, config.previewGateMode);
+    const web = this.computeWebPreview(s.previewUrl, gate.allowed);
+
     if (!gate.allowed) {
       throw new AppError(
         'PREVIEW_BLOCKED',
         409,
         gate.reason || 'preview is blocked until type errors are fixed',
         false,
-        { validationStatus: gate.status, validation: s.lastValidation ?? null }
+        {
+          validationStatus: gate.status,
+          validation: s.lastValidation ?? null,
+          webPreviewAvailable: web.available,
+          webPreviewUrl: web.url,
+          webPreviewReason: web.reason,
+        }
       );
     }
 
     return {
       sessionId: s.sessionId,
       status: s.status,
-      previewUrl: s.previewUrl,
+      previewUrl: this.trimUrl(s.previewUrl),
       expUrl: s.expUrl,
+      webPreviewAvailable: web.available,
+      webPreviewUrl: web.url,
+      webPreviewReason: web.reason,
       validationStatus: gate.status,
     };
   }
@@ -65,7 +84,10 @@ export class SessionsController {
   private async view(s: SessionRecord) {
     const gate = evaluatePreviewGate(s.lastValidation, config.previewGateMode);
 
-    let previewUrl: string | null = s.previewUrl || '';
+    const rawPreviewUrl = this.trimUrl(s.previewUrl);
+    const web = this.computeWebPreview(s.previewUrl, gate.allowed);
+
+    let previewUrl: string | null = rawPreviewUrl;
     let expUrl: string | undefined = s.expUrl;
     let previewToken: string | null = signPreviewToken(s.sessionId);
     let qrDataUrl = '';
@@ -92,7 +114,34 @@ export class SessionsController {
       expUrl,
       previewToken,
       qrDataUrl,
+      webPreviewAvailable: web.available,
+      webPreviewUrl: web.url,
+      webPreviewReason: web.reason,
       error: s.error,
     };
+  }
+
+  private trimUrl(url: unknown): string {
+    return typeof url === 'string' ? url.trim() : '';
+  }
+
+  /**
+   * Compute the web-preview state for the given raw previewUrl and gate decision.
+   * - iframe-safe URLs must be https:// (exp://, exps://, http:// are excluded)
+   * - blocked when the validation gate is closed, even if the URL is https
+   * - `reason` is null when available; otherwise explains why it's not
+   */
+  private computeWebPreview(rawUrl: unknown, gateAllowed: boolean): WebPreviewState {
+    const url = this.trimUrl(rawUrl);
+    if (!gateAllowed) {
+      return { available: false, url: null, reason: 'validation_blocked' };
+    }
+    if (!url) {
+      return { available: false, url: null, reason: 'no_preview_url' };
+    }
+    if (!url.startsWith('https://')) {
+      return { available: false, url: null, reason: 'non_https_url' };
+    }
+    return { available: true, url, reason: null };
   }
 }

@@ -1,9 +1,11 @@
 import Redis from 'ioredis';
+import { OnApplicationShutdown } from '@nestjs/common';
 import { config, isProd } from './config';
 import type { ValidationSummary } from './validation.types';
 import type { RepairSummary } from './repair.types';
 
 export type SessionStatus = 'starting' | 'ready' | 'failed' | 'stopped';
+
 export interface SessionRecord {
   sessionId: string;
   tenantId: string;
@@ -18,10 +20,13 @@ export interface SessionRecord {
   lastRepair?: RepairSummary;
 }
 
-export class SessionStore {
+const REDIS_QUIT_TIMEOUT_MS = 3_000;
+
+export class SessionStore implements OnApplicationShutdown {
   private redis: Redis | null = null;
   private memory = new Map<string, SessionRecord>();
   private memSandboxes = new Map<string, string>();
+  private closing = false;
 
   constructor() {
     if (config.redisUrl) {
@@ -33,6 +38,43 @@ export class SessionStore {
     }
   }
 
+  /**
+   * Called by Nest during app.close(), AFTER Fastify has drained in-flight requests.
+   * Closes the Redis connection gracefully (QUIT) with a timeout, then forces
+   * disconnect. Idempotent — safe to call multiple times.
+   */
+  async onApplicationShutdown(signal?: string): Promise<void> {
+    console.log(`[SessionStore] closing${signal ? ` (${signal})` : ''}`);
+    await this.close();
+  }
+
+  async close(): Promise<void> {
+    if (this.closing) return;
+    this.closing = true;
+
+    if (this.redis) {
+      try {
+        const quitPromise = this.redis.quit().catch((e: any) => {
+          console.warn(`[SessionStore] redis.quit() failed: ${e?.message || e}`);
+        });
+        const timeoutPromise = new Promise<void>((resolve) =>
+          setTimeout(resolve, REDIS_QUIT_TIMEOUT_MS),
+        );
+        await Promise.race([quitPromise, timeoutPromise]);
+        try {
+          this.redis.disconnect();
+        } catch {
+          // already closed — ignore
+        }
+      } catch (e: any) {
+        console.warn(`[SessionStore] close error: ${e?.message || e}`);
+      }
+    }
+
+    this.memory.clear();
+    this.memSandboxes.clear();
+  }
+
   async set(s: SessionRecord) {
     if (this.redis) {
       await this.redis.set(`session:${s.sessionId}`, JSON.stringify(s), 'EX', config.sessionTtlSeconds);
@@ -40,11 +82,6 @@ export class SessionStore {
     } else this.memory.set(s.sessionId, s);
   }
 
-  /**
-   * Atomically patches an existing session record. Returns the updated record, or null
-   * if the session no longer exists. Prevents the read-modify-write race where a session
-   * is deleted between get() and set() (which would resurrect a deleted session).
-   */
   async update(id: string, patch: Partial<SessionRecord>): Promise<SessionRecord | null> {
     if (this.redis) {
       const key = `session:${id}`;
@@ -66,8 +103,7 @@ export class SessionStore {
           const tx = this.redis.multi();
           tx.set(key, JSON.stringify(next), 'EX', config.sessionTtlSeconds);
           const res = await tx.exec();
-          if (res) return next; // committed
-          // transaction aborted by a concurrent write — retry once
+          if (res) return next;
         } catch (e) {
           await this.redis.unwatch().catch(() => {});
           throw e;

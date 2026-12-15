@@ -50,6 +50,16 @@ describe('SessionsController preview gate', () => {
       expect(r).toMatchObject({ sessionId: SID, previewUrl: PREVIEW, validationStatus: 'valid' });
     });
 
+    it('includes webPreviewUrl when https tunnel URL and gate allows', async () => {
+      sessions.getStatus.mockResolvedValue(makeSession({ lastValidation: makeSummary() }));
+      const r = await ctrl.preview(SID, tok(), req);
+      expect(r).toMatchObject({
+        webPreviewAvailable: true,
+        webPreviewUrl: PREVIEW,
+        webPreviewReason: null,
+      });
+    });
+
     it('409 PREVIEW_BLOCKED when session has type errors (hybrid)', async () => {
       sessions.getStatus.mockResolvedValue(makeSession({
         lastValidation: makeSummary({ valid: false, exitCode: 2, errorCount: 1 }),
@@ -57,7 +67,12 @@ describe('SessionsController preview gate', () => {
       await expect(ctrl.preview(SID, tok(), req)).rejects.toMatchObject({
         code: 'PREVIEW_BLOCKED',
         status: 409,
-        details: { validationStatus: 'invalid' },
+        details: {
+          validationStatus: 'invalid',
+          webPreviewAvailable: false,
+          webPreviewUrl: null,
+          webPreviewReason: 'validation_blocked',
+        },
       });
     });
 
@@ -121,6 +136,72 @@ describe('SessionsController preview gate', () => {
       expect(v.previewAvailable).toBe(true);
       expect(v.validationStatus).toBe('unvalidated');
       expect(v.validation).toBeNull();
+    });
+
+    it('exposes webPreviewUrl when gate allows and previewUrl is https', async () => {
+      const v = await view(makeSession({ lastValidation: makeSummary() }));
+      expect(v.webPreviewAvailable).toBe(true);
+      expect(v.webPreviewUrl).toBe(PREVIEW);
+      expect(v.webPreviewReason).toBeNull();
+    });
+
+    it('nulls webPreviewUrl when gate blocks', async () => {
+      const v = await view(makeSession({
+        lastValidation: makeSummary({ valid: false, exitCode: 2, errorCount: 1 }),
+      }));
+      expect(v.webPreviewAvailable).toBe(false);
+      expect(v.webPreviewUrl).toBeNull();
+      expect(v.webPreviewReason).toBe('validation_blocked');
+    });
+
+    it('nulls webPreviewUrl when previewUrl is not https (exp://)', async () => {
+      const v = await view(makeSession({
+        lastValidation: makeSummary(),
+        previewUrl: 'exp://x.exp.direct',
+        expUrl: 'exp://x.exp.direct',
+      }));
+      expect(v.webPreviewAvailable).toBe(false);
+      expect(v.webPreviewUrl).toBeNull();
+      expect(v.webPreviewReason).toBe('non_https_url');
+    });
+
+    it('nulls webPreviewUrl when previewUrl is empty', async () => {
+      const v = await view(makeSession({
+        lastValidation: makeSummary(),
+        previewUrl: '',
+      }));
+      expect(v.webPreviewAvailable).toBe(false);
+      expect(v.webPreviewUrl).toBeNull();
+      expect(v.webPreviewReason).toBe('no_preview_url');
+    });
+
+    it('trims whitespace from previewUrl before exposing webPreviewUrl', async () => {
+      const v = await view(makeSession({
+        lastValidation: makeSummary(),
+        previewUrl: '  https://x.on.expo.app  ',
+      }));
+      expect(v.webPreviewAvailable).toBe(true);
+      expect(v.webPreviewUrl).toBe('https://x.on.expo.app');
+    });
+
+    it('treats non-string previewUrl defensively as no URL', async () => {
+      const v = await view(makeSession({
+        lastValidation: makeSummary(),
+        previewUrl: 123 as any,
+      }));
+      expect(v.webPreviewAvailable).toBe(false);
+      expect(v.webPreviewUrl).toBeNull();
+      expect(v.webPreviewReason).toBe('no_preview_url');
+    });
+
+    it('exposes webPreviewUrl for http:// negative case', async () => {
+      const v = await view(makeSession({
+        lastValidation: makeSummary(),
+        previewUrl: 'http://x.on.expo.app',
+      }));
+      expect(v.webPreviewAvailable).toBe(false);
+      expect(v.webPreviewUrl).toBeNull();
+      expect(v.webPreviewReason).toBe('non_https_url');
     });
   });
 });
