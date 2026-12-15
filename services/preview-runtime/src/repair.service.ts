@@ -42,6 +42,15 @@ export class RepairService {
     sessionId: string,
     options: RepairOptions = {},
   ): Promise<RepairResult> {
+    if (!config.repairEnabled) {
+      throw new AppError(
+        'REPAIR_DISABLED',
+        503,
+        'repair loop is disabled (REPAIR_ENABLED=false)',
+        false,
+      );
+    }
+
     const key = `${tenantId}:${sessionId}`;
     const existing = this.inFlight.get(key);
     if (existing) return existing;
@@ -473,7 +482,6 @@ export class RepairService {
     return excludedExact.has(lower);
   }
 
-  
   private async readFile(sbx: Sandbox, fullPath: string): Promise<string | null> {
     try {
       const raw: any = await (sbx.files as any).read(fullPath);

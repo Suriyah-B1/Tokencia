@@ -1,4 +1,5 @@
 import type { PreviewGateMode } from './validation.types';
+import { validateConfig } from './config.validator';
 
 export const isProd = process.env.NODE_ENV === 'production';
 
@@ -21,14 +22,26 @@ function int(raw: string | undefined, fallback: number, min = 0): number {
   return Math.max(min, Math.floor(n));
 }
 
+function bool(raw: string | undefined, fallback: boolean): boolean {
+  if (raw === undefined) return fallback;
+  const v = raw.trim().toLowerCase();
+  if (v === 'true' || v === '1') return true;
+  if (v === 'false' || v === '0') return false;
+  return fallback;
+}
+
+const apiToken = req('API_TOKEN');
+const previewTokenSecret = req('PREVIEW_TOKEN_SECRET');
+const groqApiKey = process.env.GROQ_API_KEY || '';
+
 export const config = {
   port: Number(process.env.PORT || 3001),
   e2bApiKey: req('E2B_API_KEY'),
   expoToken: req('EXPO_TOKEN'),
   template: process.env.E2B_TEMPLATE || 'expo-preview-v1',
   redisUrl: process.env.REDIS_URL || '',
-  apiToken: req('API_TOKEN'),
-  previewTokenSecret: req('PREVIEW_TOKEN_SECRET'),
+  apiToken,
+  previewTokenSecret,
   sessionTtlSeconds: Number(process.env.SESSION_TTL_SECONDS || 1800),
   maxSessionsPerTenant: Number(process.env.MAX_SESSIONS_PER_TENANT || 3),
   maxFiles: Number(process.env.MAX_FILES || 200),
@@ -42,7 +55,7 @@ export const config = {
   shutdownGraceMs: int(process.env.SHUTDOWN_GRACE_MS, 10_000, 1_000),
 
   // Groq LLM
-  groqApiKey: process.env.GROQ_API_KEY || '',
+  groqApiKey,
   groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
   groqBaseUrl: process.env.GROQ_BASE_URL || '',
   llmTimeoutMs: int(process.env.LLM_TIMEOUT_MS, 60_000, 1_000),
@@ -51,6 +64,7 @@ export const config = {
   llmMaxConcurrentCalls: int(process.env.LLM_MAX_CONCURRENT_CALLS, 2, 1),
 
   // Repair loop
+  repairEnabled: bool(process.env.REPAIR_ENABLED, true),
   repairMaxAttempts: int(process.env.REPAIR_MAX_ATTEMPTS, 3, 1),
   repairHardMaxAttempts: int(process.env.REPAIR_HARD_MAX_ATTEMPTS, 5, 1),
   repairRollbackDefault: process.env.REPAIR_ROLLBACK_DEFAULT !== 'false',
@@ -60,6 +74,27 @@ export const config = {
   repairMaxTotalInputChars: int(process.env.REPAIR_MAX_TOTAL_INPUT_CHARS, 300_000, 10_000),
 };
 
-if (!config.groqApiKey && isProd) {
-  console.warn('[config] GROQ_API_KEY is not set — POST /sessions/:id/repair will return 503');
+// Validate assembled config. In prod, any error is fatal — fail fast at boot.
+const validation = validateConfig({
+  isProd,
+  env: process.env as Record<string, string | undefined>,
+  apiToken: config.apiToken,
+  previewTokenSecret: config.previewTokenSecret,
+  redisUrl: config.redisUrl,
+  groqApiKey: config.groqApiKey,
+  repairEnabled: config.repairEnabled,
+});
+
+for (const w of validation.warnings) {
+  console.warn(`[config] ${w}`);
+}
+if (validation.errors.length > 0) {
+  for (const e of validation.errors) {
+    console.error(`[config] FATAL: ${e}`);
+  }
+  if (isProd) {
+    throw new Error(
+      `Invalid configuration in production (${validation.errors.length} error(s)) — see logs above`,
+    );
+  }
 }

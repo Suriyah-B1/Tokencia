@@ -12,6 +12,7 @@ import { ValidationService } from './validation.service';
 import { RepairController } from './repair.controller';
 import { RepairService } from './repair.service';
 import { LLM_PROVIDER, GroqLlmProvider } from './llm-provider';
+import { StartupChecksService } from './startup-checks.service';
 import { config } from './config';
 import { AppError } from './errors';
 
@@ -57,6 +58,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
     ReconcilerService,
     ValidationService,
     RepairService,
+    StartupChecksService,
     { provide: LLM_PROVIDER, useFactory: () => new GroqLlmProvider(config) },
     { provide: APP_FILTER, useClass: GlobalErrorFilter },
   ],
