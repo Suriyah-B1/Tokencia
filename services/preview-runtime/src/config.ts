@@ -42,6 +42,7 @@ const apiToken = req('API_TOKEN');
 const previewTokenSecret = req('PREVIEW_TOKEN_SECRET');
 const groqApiKey = process.env.GROQ_API_KEY || '';
 const redisUrl = process.env.REDIS_URL || '';
+const databaseUrl = process.env.DATABASE_URL || '';
 
 export const config = {
   port: Number(process.env.PORT || 3001),
@@ -49,6 +50,8 @@ export const config = {
   expoToken: req('EXPO_TOKEN'),
   template: process.env.E2B_TEMPLATE || 'expo-preview-v1',
   redisUrl,
+  databaseUrl,
+  dbPoolMax: int(process.env.DB_POOL_MAX, 10, 1),
   apiToken,
   previewTokenSecret,
   sessionTtlSeconds: Number(process.env.SESSION_TTL_SECONDS || 1800),
@@ -62,7 +65,6 @@ export const config = {
 
   shutdownGraceMs: int(process.env.SHUTDOWN_GRACE_MS, 10_000, 1_000),
 
-  // Groq LLM
   groqApiKey,
   groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
   groqBaseUrl: process.env.GROQ_BASE_URL || '',
@@ -71,7 +73,6 @@ export const config = {
   llmMaxOutputTokens: int(process.env.LLM_MAX_OUTPUT_TOKENS, 8192, 256),
   llmMaxConcurrentCalls: int(process.env.LLM_MAX_CONCURRENT_CALLS, 2, 1),
 
-  // Repair loop
   repairEnabled: bool(process.env.REPAIR_ENABLED, true),
   repairMaxAttempts: int(process.env.REPAIR_MAX_ATTEMPTS, 3, 1),
   repairHardMaxAttempts: int(process.env.REPAIR_HARD_MAX_ATTEMPTS, 5, 1),
@@ -81,7 +82,6 @@ export const config = {
   repairMaxFileChars: int(process.env.REPAIR_MAX_FILE_CHARS, 60_000, 1_000),
   repairMaxTotalInputChars: int(process.env.REPAIR_MAX_TOTAL_INPUT_CHARS, 300_000, 10_000),
 
-  // Cleanup worker (BullMQ / in-process reconciler)
   cleanupMode: resolveCleanupMode(process.env.CLEANUP_MODE, Boolean(redisUrl)),
   cleanupIntervalSeconds: int(process.env.CLEANUP_INTERVAL_SECONDS, 60, 5),
   cleanupWorkerConcurrency: int(process.env.CLEANUP_WORKER_CONCURRENCY, 1, 1),
@@ -96,6 +96,7 @@ const validation = validateConfig({
   apiToken: config.apiToken,
   previewTokenSecret: config.previewTokenSecret,
   redisUrl: config.redisUrl,
+  databaseUrl: config.databaseUrl,
   groqApiKey: config.groqApiKey,
   repairEnabled: config.repairEnabled,
 });

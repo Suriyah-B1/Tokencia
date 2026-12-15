@@ -6,6 +6,7 @@ const base: ValidationInputs = {
   apiToken: 'abcdefghijklmnop', // 16 chars — valid
   previewTokenSecret: 'abcdefghijklmnop',
   redisUrl: '',
+  databaseUrl: '',
   groqApiKey: '',
   repairEnabled: true,
 };
@@ -22,6 +23,7 @@ describe('validateConfig', () => {
       ...base,
       isProd: true,
       redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: 'gsk_test',
       env: { REDIS_URL: 'redis://localhost:6379', GROQ_API_KEY: 'gsk_test' },
     });
@@ -71,6 +73,7 @@ describe('validateConfig', () => {
       ...base,
       isProd: true,
       redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: '',
       repairEnabled: true,
     });
@@ -82,6 +85,7 @@ describe('validateConfig', () => {
       ...base,
       isProd: true,
       redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: '',
       repairEnabled: false,
     });
@@ -121,7 +125,8 @@ describe('validateConfig', () => {
     expect(r.errors).toEqual([]);
     expect(r.warnings.some((w) => w.includes('PORT'))).toBe(true);
   });
-    it('prod invalid CLEANUP_MODE → error', () => {
+
+  it('prod invalid CLEANUP_MODE → error', () => {
     const r = validateConfig({
       ...base,
       isProd: true,
@@ -136,5 +141,38 @@ describe('validateConfig', () => {
     const r = validateConfig({ ...base, env: { CLEANUP_MODE: 'bogus' } });
     expect(r.errors).toEqual([]);
     expect(r.warnings.some((w) => w.includes('CLEANUP_MODE'))).toBe(true);
+  });
+
+  it('prod missing DATABASE_URL → error', () => {
+    const r = validateConfig({
+      ...base,
+      isProd: true,
+      redisUrl: 'redis://localhost:6379',
+      databaseUrl: '',
+      groqApiKey: 'gsk_test',
+    });
+    expect(r.errors.some((e) => e.includes('DATABASE_URL'))).toBe(true);
+  });
+
+  it('prod malformed DATABASE_URL → error', () => {
+    const r = validateConfig({
+      ...base,
+      isProd: true,
+      redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'mysql://nope',
+      groqApiKey: 'gsk_test',
+    });
+    expect(r.errors.some((e) => e.includes('DATABASE_URL') && e.includes('scheme'))).toBe(true);
+  });
+
+  it('prod valid postgres URL → no error', () => {
+    const r = validateConfig({
+      ...base,
+      isProd: true,
+      redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
+      groqApiKey: 'gsk_test',
+    });
+    expect(r.errors).toEqual([]);
   });
 });

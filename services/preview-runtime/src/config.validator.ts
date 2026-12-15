@@ -9,6 +9,7 @@ export interface ValidationInputs {
   apiToken: string;
   previewTokenSecret: string;
   redisUrl: string;
+  databaseUrl: string;
   groqApiKey: string;
   repairEnabled: boolean;
 }
@@ -17,6 +18,7 @@ const MIN_SECRET_LENGTH = 16;
 
 const NUMERIC_ENV_KEYS = [
   'PORT',
+  'DB_POOL_MAX',
   'SESSION_TTL_SECONDS',
   'MAX_SESSIONS_PER_TENANT',
   'MAX_FILES',
@@ -60,6 +62,12 @@ export function validateConfig(inputs: ValidationInputs): ConfigValidationResult
     errors.push('REDIS_URL is required in production');
   } else if (inputs.redisUrl && !/^rediss?:\/\//.test(inputs.redisUrl)) {
     fail(`REDIS_URL has an unusual scheme (expected redis:// or rediss://): ${inputs.redisUrl.slice(0, 30)}…`);
+  }
+
+  if (isProd && !inputs.databaseUrl) {
+    errors.push('DATABASE_URL is required in production');
+  } else if (inputs.databaseUrl && !/^postgres(ql)?:\/\//.test(inputs.databaseUrl)) {
+    fail(`DATABASE_URL has an unusual scheme (expected postgres:// or postgresql://): ${inputs.databaseUrl.slice(0, 30)}…`);
   }
 
   if (isProd && inputs.repairEnabled && !inputs.groqApiKey) {
