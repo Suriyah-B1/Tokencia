@@ -1,10 +1,11 @@
-const MAX_LINE_LENGTH_PLUS_MARKER = 4000 + 32;
 import { Test } from '@nestjs/testing';
 import { ValidationService } from './validation.service';
 import { SessionStore } from './session.store';
 import * as e2b from 'e2b';
 
 jest.mock('e2b', () => ({ Sandbox: { connect: jest.fn() } }));
+
+const MAX_LINE_LENGTH_PLUS_MARKER = 4000 + 32;
 
 const SID = '00000000-0000-0000-0000-000000000000';
 const ready = {
@@ -47,11 +48,26 @@ describe('ValidationService', () => {
     await expect(svc.validate('t1', SID)).rejects.toMatchObject({ code: 'SESSION_STOPPED' });
   });
 
+  it('409 SESSION_NOT_READY while starting even if sandboxId is set', async () => {
+    store.get.mockResolvedValue({ ...ready, status: 'starting' });
+    await expect(svc.validate('t1', SID)).rejects.toMatchObject({ code: 'SESSION_NOT_READY' });
+  });
+
   it('valid=true on exit 0', async () => {
     store.get.mockResolvedValue(ready);
     (e2b.Sandbox.connect as jest.Mock).mockResolvedValue(fakeExec({ exitCode: 0, stdout: '', stderr: '' }));
     const r = await svc.validate('t1', SID);
     expect(r).toMatchObject({ valid: true, exitCode: 0, truncated: false });
+  });
+
+  it('valid=true -> empty diagnostics, counts 0, runnerError=false', async () => {
+    store.get.mockResolvedValue(ready);
+    (e2b.Sandbox.connect as jest.Mock).mockResolvedValue(fakeExec({ exitCode: 0, stdout: '', stderr: '' }));
+    const r = await svc.validate('t1', SID);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.errorCount).toBe(0);
+    expect(r.warningCount).toBe(0);
+    expect(r.runnerError).toBe(false);
   });
 
   it('valid=false and preserves raw diagnostics', async () => {
@@ -62,6 +78,39 @@ describe('ValidationService', () => {
     const r = await svc.validate('t1', SID);
     expect(r.valid).toBe(false);
     expect(r.stdout).toContain('TS2322');
+  });
+
+  it('parses tsc output into structured diagnostics', async () => {
+    store.get.mockResolvedValue(ready);
+    (e2b.Sandbox.connect as jest.Mock).mockResolvedValue(
+      fakeExec({ exitCode: 2, stdout: 'src/App.tsx(3,5): error TS2322: bad type\n', stderr: '' }),
+    );
+    const r = await svc.validate('t1', SID);
+    expect(r.diagnostics).toEqual([
+      {
+        file: 'src/App.tsx',
+        line: 3,
+        column: 5,
+        code: 'TS2322',
+        codeNumber: 2322,
+        message: 'bad type',
+        severity: 'error',
+      },
+    ]);
+    expect(r.errorCount).toBe(1);
+    expect(r.warningCount).toBe(0);
+    expect(r.runnerError).toBe(false);
+  });
+
+  it('runnerError=true when exit non-zero with no parseable tsc diagnostics', async () => {
+    store.get.mockResolvedValue(ready);
+    (e2b.Sandbox.connect as jest.Mock).mockResolvedValue(
+      fakeExec({ exitCode: 1, stdout: 'pnpm: something crashed\n', stderr: '' }),
+    );
+    const r = await svc.validate('t1', SID);
+    expect(r.valid).toBe(false);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.runnerError).toBe(true);
   });
 
   it('exit code null -> treated as failure with exitCode -1', async () => {

@@ -4,6 +4,7 @@ import { SessionStore } from './session.store';
 import { config } from './config';
 import { AppError } from './errors';
 import { redactSecrets, stripAnsi } from './log-parser';
+import { parseTscDiagnostics, TscDiagnostic } from './tsc-parser';
 
 const TSC_TIMEOUT_MS = 60_000;
 const CONNECT_RETRIES = 2;
@@ -23,6 +24,12 @@ export interface ValidationResult {
   truncated: boolean;
   stdoutTruncated: boolean;
   stderrTruncated: boolean;
+  diagnostics: TscDiagnostic[];
+  errorCount: number;
+  warningCount: number;
+  /** true when the runner itself failed (non-zero exit, no parseable tsc diagnostics).
+   *  Callers (preview gating) must NOT treat this as "user code is broken". */
+  runnerError: boolean;
 }
 
 interface ExecOutcome {
@@ -34,7 +41,6 @@ interface ExecOutcome {
 @Injectable()
 export class ValidationService {
   private readonly logger = new Logger(ValidationService.name);
-  // Dedup true-concurrency: two simultaneous calls for the same session share one tsc run.
   private readonly inFlight = new Map<string, Promise<ValidationResult>>();
 
   constructor(private readonly store: SessionStore) {}
@@ -56,6 +62,16 @@ export class ValidationService {
     if (session.status === 'stopped') {
       throw new AppError('SESSION_STOPPED', 410, 'session has been stopped');
     }
+    if (session.status !== 'ready') {
+      // sandboxId is set early in provision(), before scaffold — validating a
+      // starting/failed session would run tsc against an empty/partial appDir.
+      throw new AppError(
+        'SESSION_NOT_READY',
+        409,
+        `session is not ready (status: ${session.status})`,
+        session.status === 'starting'
+      );
+    }
     if (!session.sandboxId) {
       throw new AppError('SANDBOX_NOT_READY', 409, 'sandbox has not been created yet', true);
     }
@@ -75,8 +91,6 @@ export class ValidationService {
     }
 
     const appDir = this.shellQuote(config.appDir);
-    // Primary: use the project's local TypeScript. Fallback: npx typescript@5.9 when the
-    // project has no local tsc (JS-only scaffold, partial package.json, etc.).
     const primaryCmd =
       `cd ${appDir} && ` +
       `pnpm exec tsc --noEmit --pretty false -p tsconfig.json`;
@@ -101,15 +115,26 @@ export class ValidationService {
     }
 
     const { exitCode } = outcome;
-    let stdout = redactSecrets(stripAnsi(outcome.stdout));
-    let stderr = redactSecrets(stripAnsi(outcome.stderr));
+    const stdout = redactSecrets(stripAnsi(outcome.stdout));
+    const stderr = redactSecrets(stripAnsi(outcome.stderr));
 
     const bounded = this.boundOutput(stdout, stderr);
     const durationMs = Date.now() - started;
 
+    const diagnostics = parseTscDiagnostics(bounded.stdout);
+    const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
+    const warningCount = diagnostics.filter((d) => d.severity === 'warning').length;
+    // Runner crash (pnpm/npx failure, missing exit code) vs. genuine tsc diagnostics:
+    // non-zero exit with zero parsed diagnostics means tsc never produced output.
+    const runnerError = exitCode !== 0 && diagnostics.length === 0;
+
     if (exitCode === -1) {
       this.logger.warn(`[${sessionId}] tsc returned no exit code; treating as failure`);
     }
+    this.logger.debug(
+      `[${sessionId}] validate exit=${exitCode} errors=${errorCount} warnings=${warningCount} ` +
+      `runnerError=${runnerError} durationMs=${durationMs}`
+    );
 
     return {
       sessionId,
@@ -121,15 +146,13 @@ export class ValidationService {
       truncated: bounded.anyTruncated,
       stdoutTruncated: bounded.stdoutTruncated,
       stderrTruncated: bounded.stderrTruncated,
+      diagnostics,
+      errorCount,
+      warningCount,
+      runnerError,
     };
   }
 
-  /**
-   * Runs a command in the sandbox and normalizes E2B's behavior:
-   * - exit 0  -> returns {exitCode: 0, stdout, stderr}
-   * - exit !=0 -> E2B throws CommandExitError; we extract {exitCode, stdout, stderr}
-   * - other errors (timeout, dead sandbox) -> rethrows for the caller to map
-   */
   private async exec(sbx: Sandbox, cmd: string, sessionId: string): Promise<ExecOutcome> {
     try {
       const res: any = await sbx.commands.run(cmd, { timeoutMs: TSC_TIMEOUT_MS });
@@ -139,7 +162,6 @@ export class ValidationService {
         stderr: typeof res?.stderr === 'string' ? res.stderr : '',
       };
     } catch (e: any) {
-      // E2B CommandExitError carries exitCode + stdout + stderr.
       if (typeof e?.exitCode === 'number') {
         this.logger.debug(`[${sessionId}] command exited ${e.exitCode}`);
         return {
@@ -178,7 +200,6 @@ export class ValidationService {
       } catch (e: any) {
         lastErr = e;
         const msg = String(e?.message || e);
-        // Permanent failures — don't waste a retry
         if (/not found|paused|expired|404|killed/i.test(msg)) throw e;
         if (attempt < CONNECT_RETRIES) {
           this.logger.warn(`[${sessionId}] connect attempt ${attempt + 1} failed (${msg}); retrying`);
@@ -198,7 +219,6 @@ export class ValidationService {
     let stderrTruncated = false;
     let anyTruncated = false;
 
-    // 1) Per-line cap — defends against one giant line from tsc
     const outLines = this.capLines(stdout);
     const errLines = this.capLines(stderr);
     stdout = outLines.text;
@@ -206,7 +226,6 @@ export class ValidationService {
     if (outLines.truncated) { stdoutTruncated = true; anyTruncated = true; }
     if (errLines.truncated) { stderrTruncated = true; anyTruncated = true; }
 
-    // 2) Per-stream byte caps
     if (Buffer.byteLength(stdout, 'utf8') > MAX_STDOUT_BYTES) {
       stdout = this.sliceBytes(stdout, MAX_STDOUT_BYTES);
       stdoutTruncated = true;
@@ -218,7 +237,6 @@ export class ValidationService {
       anyTruncated = true;
     }
 
-    // 3) Combined cap — tsc puts errors on stdout, so give stdout 70% of remaining budget
     const combined = Buffer.byteLength(stdout, 'utf8') + Buffer.byteLength(stderr, 'utf8');
     if (combined > MAX_COMBINED_BYTES) {
       const outBudget = Math.min(Buffer.byteLength(stdout, 'utf8'), Math.floor(MAX_COMBINED_BYTES * 0.7));
@@ -256,7 +274,6 @@ export class ValidationService {
     if (budget === 0) return '';
     const buf = Buffer.from(text, 'utf8');
     if (buf.length <= maxBytes) return text;
-    // Byte-accurate slice, then strip a dangling replacement char from a split codepoint
     const sliced = buf.subarray(0, budget).toString('utf8').replace(/\uFFFD$/, '');
     return sliced + marker;
   }
