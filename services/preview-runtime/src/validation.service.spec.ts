@@ -17,10 +17,10 @@ const fakeExec = (r: any) => ({ commands: { run: jest.fn().mockResolvedValue(r) 
 
 describe('ValidationService', () => {
   let svc: ValidationService;
-  let store: { get: jest.Mock };
+  let store: { get: jest.Mock; update: jest.Mock };
 
   beforeEach(async () => {
-    store = { get: jest.fn() };
+    store = { get: jest.fn(), update: jest.fn().mockResolvedValue(null) };
     const mod = await Test.createTestingModule({
       providers: [ValidationService, { provide: SessionStore, useValue: store }],
     }).compile();
@@ -177,5 +177,42 @@ describe('ValidationService', () => {
     const r = await svc.validate('t1', SID);
     expect(r.stdout).toContain('[line truncated]');
     expect(r.stdout.length).toBeLessThanOrEqual(MAX_LINE_LENGTH_PLUS_MARKER);
+  });
+
+  it('persists lastValidation summary on the session record', async () => {
+    store.get.mockResolvedValue(ready);
+    (e2b.Sandbox.connect as jest.Mock).mockResolvedValue(
+      fakeExec({ exitCode: 2, stdout: 'bad.ts(1,7): error TS2322: nope\n', stderr: '' }),
+    );
+    await svc.validate('t1', SID);
+    expect(store.update).toHaveBeenCalledWith(SID, {
+      lastValidation: expect.objectContaining({
+        valid: false,
+        exitCode: 2,
+        errorCount: 1,
+        warningCount: 0,
+        runnerError: false,
+        diagnostics: [expect.objectContaining({ code: 'TS2322', file: 'bad.ts', line: 1, column: 7 })],
+      }),
+    });
+  });
+
+  it('validation still succeeds when summary persistence fails', async () => {
+    store.get.mockResolvedValue(ready);
+    store.update.mockRejectedValue(new Error('redis down'));
+    (e2b.Sandbox.connect as jest.Mock).mockResolvedValue(fakeExec({ exitCode: 0, stdout: '', stderr: '' }));
+    const r = await svc.validate('t1', SID);
+    expect(r.valid).toBe(true);
+  });
+
+  it('caps persisted diagnostics at 50 entries', async () => {
+    store.get.mockResolvedValue(ready);
+    const lines = Array.from({ length: 80 }, (_, i) => `f${i}.ts(1,1): error TS2322: msg ${i}`).join('\n');
+    (e2b.Sandbox.connect as jest.Mock).mockResolvedValue(fakeExec({ exitCode: 2, stdout: lines + '\n', stderr: '' }));
+    const r = await svc.validate('t1', SID);
+    expect(r.diagnostics.length).toBe(80); // full list in the response
+    const arg = store.update.mock.calls[0][1].lastValidation;
+    expect(arg.diagnostics.length).toBe(50);
+    expect(arg.diagnosticsTruncated).toBe(true);
   });
 });

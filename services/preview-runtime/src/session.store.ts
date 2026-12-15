@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import { config, isProd } from './config';
+import type { ValidationSummary } from './validation.types';
 
 export type SessionStatus = 'starting' | 'ready' | 'failed' | 'stopped';
 export interface SessionRecord {
@@ -12,6 +13,7 @@ export interface SessionRecord {
   expUrl?: string;
   error?: string;
   idempotencyKey?: string;
+  lastValidation?: ValidationSummary;
 }
 
 export class SessionStore {
@@ -34,6 +36,53 @@ export class SessionStore {
       await this.redis.set(`session:${s.sessionId}`, JSON.stringify(s), 'EX', config.sessionTtlSeconds);
       await this.redis.sadd('sessions:active', s.sessionId);
     } else this.memory.set(s.sessionId, s);
+  }
+
+  /**
+   * Atomically patches an existing session record. Returns the updated record, or null
+   * if the session no longer exists. Prevents the read-modify-write race where a session
+   * is deleted between get() and set() (which would resurrect a deleted session).
+   */
+  async update(id: string, patch: Partial<SessionRecord>): Promise<SessionRecord | null> {
+    if (this.redis) {
+      const key = `session:${id}`;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await this.redis.watch(key);
+        try {
+          const raw = await this.redis.get(key);
+          if (!raw) {
+            await this.redis.unwatch().catch(() => {});
+            return null;
+          }
+          const current = JSON.parse(raw) as SessionRecord;
+          const next: SessionRecord = {
+            ...current,
+            ...patch,
+            sessionId: current.sessionId,
+            tenantId: current.tenantId,
+          };
+          const tx = this.redis.multi();
+          tx.set(key, JSON.stringify(next), 'EX', config.sessionTtlSeconds);
+          const res = await tx.exec();
+          if (res) return next; // committed
+          // transaction aborted by a concurrent write — retry once
+        } catch (e) {
+          await this.redis.unwatch().catch(() => {});
+          throw e;
+        }
+      }
+      return null;
+    }
+    const current = this.memory.get(id);
+    if (!current) return null;
+    const next: SessionRecord = {
+      ...current,
+      ...patch,
+      sessionId: current.sessionId,
+      tenantId: current.tenantId,
+    };
+    this.memory.set(id, next);
+    return next;
   }
 
   async get(id: string) {

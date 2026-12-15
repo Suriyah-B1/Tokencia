@@ -1,5 +1,3 @@
-import { ValidationController } from './validation.controller';
-import { ValidationService } from './validation.service';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { SessionsController } from './sessions.controller';
@@ -9,6 +7,8 @@ import { ReconcilerService } from './reconciler.service';
 import { HealthController } from './health.controller';
 import { LogsController } from './logs.controller';
 import { LogsService } from './logs.service';
+import { ValidationController } from './validation.controller';
+import { ValidationService } from './validation.service';
 import { AppError } from './errors';
 
 @Catch()
@@ -16,9 +16,13 @@ export class GlobalErrorFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse();
     if (exception instanceof AppError) {
-      return res.status(exception.status).send({
-        error: { code: exception.code, message: exception.message, retryable: exception.retryable },
-      });
+      const error: Record<string, unknown> = {
+        code: exception.code,
+        message: exception.message,
+        retryable: exception.retryable,
+      };
+      if (exception.details !== undefined) error.details = exception.details;
+      return res.status(exception.status).send({ error });
     }
     if (exception instanceof HttpException) {
       return res.status(exception.getStatus()).send({
@@ -32,7 +36,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
 }
 
 @Module({
-  controllers: [SessionsController, LogsController, HealthController,ValidationController],
+  controllers: [SessionsController, LogsController, HealthController, ValidationController],
   providers: [
     SessionStore,
     SessionsService,

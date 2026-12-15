@@ -1,16 +1,7 @@
 import { config } from './config';
+import type { TscDiagnostic, DiagnosticSeverity } from './validation.types';
 
-export type DiagnosticSeverity = 'error' | 'warning';
-
-export interface TscDiagnostic {
-  file: string;        // path relative to appDir; '' for project-level diagnostics
-  line: number;        // 1-based; 0 for project-level diagnostics
-  column: number;      // 1-based; 0 for project-level diagnostics
-  code: string;        // e.g. "TS2322"
-  codeNumber: number;  // e.g. 2322
-  message: string;
-  severity: DiagnosticSeverity;
-}
+export type { TscDiagnostic, DiagnosticSeverity };
 
 const MAX_DIAGNOSTICS = 200;
 const MAX_MESSAGE_LENGTH = 1000;

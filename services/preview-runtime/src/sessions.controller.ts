@@ -3,6 +3,9 @@ import * as QRCode from 'qrcode';
 import { SessionsService } from './sessions.service';
 import { AuthGuard, signPreviewToken, verifyPreviewToken } from './security';
 import { AppError } from './errors';
+import { config } from './config';
+import { evaluatePreviewGate } from './preview-gate';
+import type { SessionRecord } from './session.store';
 
 @UseGuards(AuthGuard)
 @Controller('sessions')
@@ -30,7 +33,25 @@ export class SessionsController {
     verifyPreviewToken(id, token);
     const s = await this.sessions.getStatus(tenantId, id);
     if (!s) throw new NotFoundException('session not found');
-    return { sessionId: s.sessionId, status: s.status, previewUrl: s.previewUrl, expUrl: s.expUrl };
+
+    const gate = evaluatePreviewGate(s.lastValidation, config.previewGateMode);
+    if (!gate.allowed) {
+      throw new AppError(
+        'PREVIEW_BLOCKED',
+        409,
+        gate.reason || 'preview is blocked until type errors are fixed',
+        false,
+        { validationStatus: gate.status, validation: s.lastValidation ?? null }
+      );
+    }
+
+    return {
+      sessionId: s.sessionId,
+      status: s.status,
+      previewUrl: s.previewUrl,
+      expUrl: s.expUrl,
+      validationStatus: gate.status,
+    };
   }
 
   @Delete(':id')
@@ -41,23 +62,34 @@ export class SessionsController {
     return { sessionId: id, status: 'stopped' };
   }
 
-  private async view(s: any) {
-    const token = signPreviewToken(s.sessionId);
+  private async view(s: SessionRecord) {
+    const gate = evaluatePreviewGate(s.lastValidation, config.previewGateMode);
 
-    const expoUrl =
-      s.expUrl?.startsWith('https://')
-        ? s.expUrl.replace(/^https:/, 'exps:')
-        : s.expUrl;
-
+    let previewUrl: string | null = s.previewUrl || '';
+    let expUrl: string | undefined = s.expUrl;
+    let previewToken: string | null = signPreviewToken(s.sessionId);
     let qrDataUrl = '';
-    if (expoUrl) qrDataUrl = await QRCode.toDataURL(expoUrl, { width: 280 });
+
+    if (expUrl?.startsWith('https://')) expUrl = expUrl.replace(/^https:/, 'exps:');
+
+    if (!gate.allowed) {
+      // Preview surfaces are withheld until the gate passes.
+      previewUrl = null;
+      expUrl = undefined;
+      previewToken = null;
+    } else if (expUrl) {
+      qrDataUrl = await QRCode.toDataURL(expUrl, { width: 280 });
+    }
 
     return {
       sessionId: s.sessionId,
       status: s.status,
-      previewUrl: s.previewUrl,
-      expUrl: expoUrl,
-      previewToken: token,
+      previewAvailable: gate.allowed,
+      validationStatus: gate.status,
+      validation: s.lastValidation ?? null,
+      previewUrl,
+      expUrl,
+      previewToken,
       qrDataUrl,
       error: s.error,
     };

@@ -5,6 +5,7 @@ import { config } from './config';
 import { AppError } from './errors';
 import { redactSecrets, stripAnsi } from './log-parser';
 import { parseTscDiagnostics, TscDiagnostic } from './tsc-parser';
+import type { ValidationSummary } from './validation.types';
 
 const TSC_TIMEOUT_MS = 60_000;
 const CONNECT_RETRIES = 2;
@@ -13,6 +14,7 @@ const MAX_LINE_LENGTH = 4000;
 const MAX_STDOUT_BYTES = 256 * 1024;
 const MAX_STDERR_BYTES = 256 * 1024;
 const MAX_COMBINED_BYTES = 480 * 1024;
+const MAX_PERSISTED_DIAGNOSTICS = 50;
 
 export interface ValidationResult {
   sessionId: string;
@@ -63,8 +65,6 @@ export class ValidationService {
       throw new AppError('SESSION_STOPPED', 410, 'session has been stopped');
     }
     if (session.status !== 'ready') {
-      // sandboxId is set early in provision(), before scaffold — validating a
-      // starting/failed session would run tsc against an empty/partial appDir.
       throw new AppError(
         'SESSION_NOT_READY',
         409,
@@ -124,8 +124,6 @@ export class ValidationService {
     const diagnostics = parseTscDiagnostics(bounded.stdout);
     const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
     const warningCount = diagnostics.filter((d) => d.severity === 'warning').length;
-    // Runner crash (pnpm/npx failure, missing exit code) vs. genuine tsc diagnostics:
-    // non-zero exit with zero parsed diagnostics means tsc never produced output.
     const runnerError = exitCode !== 0 && diagnostics.length === 0;
 
     if (exitCode === -1) {
@@ -135,6 +133,21 @@ export class ValidationService {
       `[${sessionId}] validate exit=${exitCode} errors=${errorCount} warnings=${warningCount} ` +
       `runnerError=${runnerError} durationMs=${durationMs}`
     );
+
+    // Persist a compact snapshot for preview gating (Step 3).
+    const summary: ValidationSummary = {
+      valid: exitCode === 0,
+      exitCode,
+      errorCount,
+      warningCount,
+      runnerError,
+      truncated: bounded.anyTruncated,
+      diagnostics: diagnostics.slice(0, MAX_PERSISTED_DIAGNOSTICS),
+      diagnosticsTruncated: diagnostics.length > MAX_PERSISTED_DIAGNOSTICS,
+      validatedAt: new Date().toISOString(),
+      durationMs,
+    };
+    await this.persistSummary(sessionId, summary);
 
     return {
       sessionId,
@@ -151,6 +164,16 @@ export class ValidationService {
       warningCount,
       runnerError,
     };
+  }
+
+  private async persistSummary(sessionId: string, summary: ValidationSummary): Promise<void> {
+    try {
+      await this.store.update(sessionId, { lastValidation: summary });
+    } catch (e: any) {
+      // Persistence failure must not fail the validation call itself — the preview
+      // gate will simply treat the session as unvalidated.
+      this.logger.warn(`[${sessionId}] failed to persist validation summary: ${e?.message}`);
+    }
   }
 
   private async exec(sbx: Sandbox, cmd: string, sessionId: string): Promise<ExecOutcome> {
