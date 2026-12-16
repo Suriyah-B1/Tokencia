@@ -9,6 +9,7 @@ export interface CleanupResult {
   killed: number;
   untracked: number;
   skipped: number;
+  expiredPurged: number;
   errors: string[];
   durationMs: number;
 }

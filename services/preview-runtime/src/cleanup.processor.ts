@@ -59,12 +59,30 @@ export class CleanupProcessor {
       }
     }
 
+    // Purge expired session rows from Postgres (durable store).
+    let expiredPurged = 0;
+    try {
+      expiredPurged = await this.store.purgeExpired();
+    } catch (e: any) {
+      const msg = String(e?.message || e).slice(0, 200);
+      errors.push(`purgeExpired: ${msg}`);
+      this.logger.warn(`purgeExpired failed: ${msg}`);
+    }
+
     const durationMs = Date.now() - started;
     this.logger.log(
       `cleanup: checked=${entries.length} killed=${killed} untracked=${untracked} ` +
-      `skipped=${skipped} errors=${errors.length} ${durationMs}ms`,
+        `skipped=${skipped} expiredPurged=${expiredPurged} errors=${errors.length} ${durationMs}ms`,
     );
 
-    return { checked: entries.length, killed, untracked, skipped, errors, durationMs };
+    return {
+      checked: entries.length,
+      killed,
+      untracked,
+      skipped,
+      expiredPurged,
+      errors,
+      durationMs,
+    };
   }
 }

@@ -1,8 +1,9 @@
 import Redis from 'ioredis';
-import { OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationShutdown, Optional } from '@nestjs/common';
 import { config, isProd } from './config';
 import type { ValidationSummary } from './validation.types';
 import type { RepairSummary } from './repair.types';
+import { SessionRepository } from './session.repository';
 
 export type SessionStatus = 'starting' | 'ready' | 'failed' | 'stopped';
 
@@ -21,30 +22,36 @@ export interface SessionRecord {
 }
 
 const REDIS_QUIT_TIMEOUT_MS = 3_000;
+const IDEMPOTENCY_TTL_SECONDS = 3600;
 
+@Injectable()
 export class SessionStore implements OnApplicationShutdown {
+  private readonly logger = new Logger(SessionStore.name);
   private redis: Redis | null = null;
   private memory = new Map<string, SessionRecord>();
   private memSandboxes = new Map<string, string>();
   private closing = false;
 
-  constructor() {
+  constructor(@Optional() private readonly repo?: SessionRepository) {
     if (config.redisUrl) {
       this.redis = new Redis(config.redisUrl, { maxRetriesPerRequest: 2, enableReadyCheck: true });
+      this.redis.on('error', (err) => this.logger.warn(`redis error: ${err?.message || err}`));
     } else if (isProd) {
       throw new Error('REDIS_URL is required in production');
     } else {
-      console.warn('[SessionStore] REDIS_URL missing - using memory store (dev only)');
+      this.logger.warn('REDIS_URL missing - using memory store (dev only)');
     }
+  }
+
+  private get repoEnabled(): boolean {
+    return Boolean(this.repo?.isEnabled);
   }
 
   /**
    * Called by Nest during app.close(), AFTER Fastify has drained in-flight requests.
-   * Closes the Redis connection gracefully (QUIT) with a timeout, then forces
-   * disconnect. Idempotent — safe to call multiple times.
    */
   async onApplicationShutdown(signal?: string): Promise<void> {
-    console.log(`[SessionStore] closing${signal ? ` (${signal})` : ''}`);
+    this.logger.log(`closing${signal ? ` (${signal})` : ''}`);
     await this.close();
   }
 
@@ -55,7 +62,7 @@ export class SessionStore implements OnApplicationShutdown {
     if (this.redis) {
       try {
         const quitPromise = this.redis.quit().catch((e: any) => {
-          console.warn(`[SessionStore] redis.quit() failed: ${e?.message || e}`);
+          this.logger.warn(`redis.quit() failed: ${e?.message || e}`);
         });
         let timer: NodeJS.Timeout | undefined;
         const timeoutPromise = new Promise<void>((resolve) => {
@@ -72,7 +79,7 @@ export class SessionStore implements OnApplicationShutdown {
           // already closed — ignore
         }
       } catch (e: any) {
-        console.warn(`[SessionStore] close error: ${e?.message || e}`);
+        this.logger.warn(`close error: ${e?.message || e}`);
       }
     }
 
@@ -81,6 +88,19 @@ export class SessionStore implements OnApplicationShutdown {
   }
 
   async set(s: SessionRecord) {
+    if (this.repoEnabled) {
+      // Postgres is the source of truth.
+      await this.repo!.upsert(s);
+      if (this.redis) {
+        try {
+          await this.redis.set(`session:${s.sessionId}`, JSON.stringify(s), 'EX', config.sessionTtlSeconds);
+          await this.redis.sadd('sessions:active', s.sessionId);
+        } catch (e: any) {
+          this.logger.warn(`redis cache write failed on set: ${e?.message || e}`);
+        }
+      }
+      return;
+    }
     if (this.redis) {
       await this.redis.set(`session:${s.sessionId}`, JSON.stringify(s), 'EX', config.sessionTtlSeconds);
       await this.redis.sadd('sessions:active', s.sessionId);
@@ -88,6 +108,24 @@ export class SessionStore implements OnApplicationShutdown {
   }
 
   async update(id: string, patch: Partial<SessionRecord>): Promise<SessionRecord | null> {
+    if (this.repoEnabled) {
+      const updated = await this.repo!.update(id, patch);
+      if (updated && this.redis) {
+        try {
+          await this.redis.set(`session:${id}`, JSON.stringify(updated), 'EX', config.sessionTtlSeconds);
+        } catch (e: any) {
+          this.logger.warn(`redis cache write failed on update: ${e?.message || e}`);
+          // Invalidate stale cache if possible — next get() re-hydrates from Postgres.
+          try {
+            await this.redis.del(`session:${id}`);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      return updated;
+    }
+
     if (this.redis) {
       const key = `session:${id}`;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -116,6 +154,7 @@ export class SessionStore implements OnApplicationShutdown {
       }
       return null;
     }
+
     const current = this.memory.get(id);
     if (!current) return null;
     const next: SessionRecord = {
@@ -130,31 +169,67 @@ export class SessionStore implements OnApplicationShutdown {
 
   async get(id: string) {
     if (this.redis) {
-      const raw = await this.redis.get(`session:${id}`);
-      return raw ? (JSON.parse(raw) as SessionRecord) : null;
+      try {
+        const raw = await this.redis.get(`session:${id}`);
+        if (raw) return JSON.parse(raw) as SessionRecord;
+      } catch (e: any) {
+        if (!this.repoEnabled) throw e;
+        this.logger.warn(`redis read failed on get; falling back to Postgres: ${e?.message || e}`);
+      }
+    }
+    if (this.repoEnabled) {
+      const rec = await this.repo!.findById(id);
+      if (rec && this.redis) {
+        try {
+          await this.redis.set(`session:${id}`, JSON.stringify(rec), 'EX', config.sessionTtlSeconds);
+        } catch {
+          // cache write best-effort
+        }
+      }
+      return rec;
     }
     return this.memory.get(id) ?? null;
   }
 
   async delete(id: string) {
-    if (this.redis) {
-      const res = await this.redis.multi().del(`session:${id}`).srem('sessions:active', id).exec();
-      return (res?.[0]?.[1] as number) > 0;
+    let existed = false;
+
+    if (this.repoEnabled) {
+      try {
+        if (await this.repo!.deleteById(id)) existed = true;
+      } catch (e: any) {
+        this.logger.warn(`postgres delete failed: ${e?.message || e}`);
+      }
     }
+
+    if (this.redis) {
+      try {
+        const res = await this.redis.multi().del(`session:${id}`).srem('sessions:active', id).exec();
+        if (((res?.[0]?.[1] as number) ?? 0) > 0) existed = true;
+      } catch (e: any) {
+        if (!this.repoEnabled) throw e;
+        this.logger.warn(`redis delete failed: ${e?.message || e}`);
+      }
+    }
+
     this.memSandboxes.delete(id);
-    return this.memory.delete(id);
+    if (this.memory.delete(id)) existed = true;
+    return existed;
   }
 
   async addTenantSession(tenantId: string, id: string) {
+    if (this.repoEnabled) return; // tenant counting uses Postgres when enabled
     if (this.redis) await this.redis.sadd(`tenant:${tenantId}:sessions`, id);
   }
 
   async countTenantSessions(tenantId: string) {
+    if (this.repoEnabled) return this.repo!.countActiveByTenant(tenantId);
     if (this.redis) return this.redis.scard(`tenant:${tenantId}:sessions`);
     return [...this.memory.values()].filter((s) => s.tenantId === tenantId && s.status !== 'stopped').length;
   }
 
   async removeTenantSession(tenantId: string, id: string) {
+    if (this.repoEnabled) return;
     if (this.redis) await this.redis.srem(`tenant:${tenantId}:sessions`, id);
   }
 
@@ -183,12 +258,36 @@ export class SessionStore implements OnApplicationShutdown {
   }
 
   async saveIdempotency(tenantId: string, key: string, sessionId: string) {
-    if (this.redis) await this.redis.set(`idem:${tenantId}:${key}`, sessionId, 'EX', 3600);
+    if (this.redis) await this.redis.set(`idem:${tenantId}:${key}`, sessionId, 'EX', IDEMPOTENCY_TTL_SECONDS);
   }
 
   async getIdempotency(tenantId: string, key: string) {
-    if (this.redis) return this.redis.get(`idem:${tenantId}:${key}`);
+    if (this.redis) {
+      try {
+        const cached = await this.redis.get(`idem:${tenantId}:${key}`);
+        if (cached) return cached;
+      } catch (e: any) {
+        if (!this.repoEnabled) throw e;
+        this.logger.warn(`redis read failed on getIdempotency: ${e?.message || e}`);
+      }
+    }
+    if (this.repoEnabled) {
+      const sessionId = await this.repo!.findByIdempotency(tenantId, key);
+      if (sessionId && this.redis) {
+        try {
+          await this.redis.set(`idem:${tenantId}:${key}`, sessionId, 'EX', IDEMPOTENCY_TTL_SECONDS);
+        } catch {
+          // ignore
+        }
+      }
+      return sessionId;
+    }
     return null;
+  }
+
+  async purgeExpired(): Promise<number> {
+    if (!this.repoEnabled) return 0;
+    return this.repo!.deleteExpired();
   }
 
   async ping() {

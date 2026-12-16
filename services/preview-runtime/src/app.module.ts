@@ -3,6 +3,7 @@ import { APP_FILTER } from '@nestjs/core';
 import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 import { SessionStore } from './session.store';
+import { SessionRepository } from './session.repository';
 import { ReconcilerService } from './reconciler.service';
 import { HealthController } from './health.controller';
 import { LogsController } from './logs.controller';
@@ -54,9 +55,10 @@ export class GlobalErrorFilter implements ExceptionFilter {
     RepairController,
   ],
   providers: [
-    SessionStore,
     DatabaseService,
+    SessionRepository,
     ApiKeyService,
+    SessionStore,
     SessionsService,
     LogsService,
     ReconcilerService,
