@@ -18,6 +18,7 @@ export class StartupChecksService implements OnApplicationBootstrap {
   async onApplicationBootstrap(): Promise<void> {
     await this.checkRedis();
     await this.checkPostgres();
+    await this.checkApiKeys();
   }
 
   private async checkRedis(): Promise<void> {
@@ -84,6 +85,25 @@ export class StartupChecksService implements OnApplicationBootstrap {
         throw new Error(`Startup check failed: schema verification — ${e?.message || e}`);
       }
       this.logger.warn(`Schema check failed (non-fatal in dev): ${e?.message || e}`);
+    }
+  }
+
+  private async checkApiKeys(): Promise<void> {
+    if (!this.database.isEnabled) return;
+    try {
+      const result = await this.database.getPool().query(
+        `SELECT COUNT(*)::int AS count FROM api_keys WHERE revoked_at IS NULL`,
+      );
+      const count = Number(result.rows[0]?.count ?? 0);
+      if (count === 0) {
+        this.logger.warn(
+          'No active API keys exist — run "pnpm keys create --tenant <id> --name <name>" before sending requests',
+        );
+      } else {
+        this.logger.log(`${count} active API key${count === 1 ? '' : 's'}`);
+      }
+    } catch (e: any) {
+      this.logger.warn(`API key count check failed: ${e?.message || e}`);
     }
   }
 }

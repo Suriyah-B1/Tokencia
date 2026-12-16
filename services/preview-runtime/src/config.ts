@@ -38,7 +38,6 @@ function bool(raw: string | undefined, fallback: boolean): boolean {
   return fallback;
 }
 
-const apiToken = req('API_TOKEN');
 const previewTokenSecret = req('PREVIEW_TOKEN_SECRET');
 const groqApiKey = process.env.GROQ_API_KEY || '';
 const redisUrl = process.env.REDIS_URL || '';
@@ -52,7 +51,6 @@ export const config = {
   redisUrl,
   databaseUrl,
   dbPoolMax: int(process.env.DB_POOL_MAX, 10, 1),
-  apiToken,
   previewTokenSecret,
   sessionTtlSeconds: Number(process.env.SESSION_TTL_SECONDS || 1800),
   maxSessionsPerTenant: Number(process.env.MAX_SESSIONS_PER_TENANT || 3),
@@ -93,7 +91,6 @@ export const config = {
 const validation = validateConfig({
   isProd,
   env: process.env as Record<string, string | undefined>,
-  apiToken: config.apiToken,
   previewTokenSecret: config.previewTokenSecret,
   redisUrl: config.redisUrl,
   databaseUrl: config.databaseUrl,

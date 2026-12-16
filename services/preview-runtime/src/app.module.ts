@@ -14,6 +14,7 @@ import { RepairService } from './repair.service';
 import { LLM_PROVIDER, GroqLlmProvider } from './llm-provider';
 import { StartupChecksService } from './startup-checks.service';
 import { DatabaseService } from './database.service';
+import { ApiKeyService } from './api-key.service';
 import { config } from './config';
 import { AppError } from './errors';
 
@@ -55,6 +56,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
   providers: [
     SessionStore,
     DatabaseService,
+    ApiKeyService,
     SessionsService,
     LogsService,
     ReconcilerService,

@@ -3,8 +3,7 @@ import { validateConfig, ValidationInputs } from './config.validator';
 const base: ValidationInputs = {
   isProd: false,
   env: {},
-  apiToken: 'abcdefghijklmnop', // 16 chars — valid
-  previewTokenSecret: 'abcdefghijklmnop',
+  previewTokenSecret: 'abcdefghijklmnop', // 16 chars — valid
   redisUrl: '',
   databaseUrl: '',
   groqApiKey: '',
@@ -12,7 +11,7 @@ const base: ValidationInputs = {
 };
 
 describe('validateConfig', () => {
-  it('dev with valid tokens and no redis → no errors, no warnings', () => {
+  it('dev with valid secret and no redis → no errors, no warnings', () => {
     const r = validateConfig(base);
     expect(r.errors).toEqual([]);
     expect(r.warnings).toEqual([]);
@@ -30,22 +29,22 @@ describe('validateConfig', () => {
     expect(r.errors).toEqual([]);
   });
 
-  it('dev short API_TOKEN → warning only', () => {
-    const r = validateConfig({ ...base, apiToken: 'short' });
+  it('dev short PREVIEW_TOKEN_SECRET → warning only', () => {
+    const r = validateConfig({ ...base, previewTokenSecret: 'short' });
     expect(r.errors).toEqual([]);
-    expect(r.warnings.some((w) => w.includes('API_TOKEN'))).toBe(true);
+    expect(r.warnings.some((w) => w.includes('PREVIEW_TOKEN_SECRET'))).toBe(true);
   });
 
-  it('prod short API_TOKEN → error', () => {
+  it('prod short PREVIEW_TOKEN_SECRET → error', () => {
     const r = validateConfig({
       ...base,
       isProd: true,
-      apiToken: 'short',
+      previewTokenSecret: 'short',
       redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: 'gsk_test',
-      env: { REDIS_URL: 'redis://localhost:6379', GROQ_API_KEY: 'gsk_test' },
     });
-    expect(r.errors.some((e) => e.includes('API_TOKEN'))).toBe(true);
+    expect(r.errors.some((e) => e.includes('PREVIEW_TOKEN_SECRET'))).toBe(true);
   });
 
   it('prod missing REDIS_URL → error', () => {
@@ -53,6 +52,7 @@ describe('validateConfig', () => {
       ...base,
       isProd: true,
       redisUrl: '',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: 'gsk_test',
     });
     expect(r.errors.some((e) => e.includes('REDIS_URL'))).toBe(true);
@@ -63,9 +63,10 @@ describe('validateConfig', () => {
       ...base,
       isProd: true,
       redisUrl: 'http://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: 'gsk_test',
     });
-    expect(r.errors.some((e) => e.includes('scheme'))).toBe(true);
+    expect(r.errors.some((e) => e.includes('REDIS_URL') && e.includes('scheme'))).toBe(true);
   });
 
   it('prod missing GROQ_API_KEY with repair enabled → error', () => {
@@ -97,6 +98,7 @@ describe('validateConfig', () => {
       ...base,
       isProd: true,
       redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: 'gsk_test',
       env: { PREVIEW_GATE_MODE: 'bogus' },
     });
@@ -114,6 +116,7 @@ describe('validateConfig', () => {
       ...base,
       isProd: true,
       redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: 'gsk_test',
       env: { PORT: 'abc' },
     });
@@ -131,6 +134,7 @@ describe('validateConfig', () => {
       ...base,
       isProd: true,
       redisUrl: 'redis://localhost:6379',
+      databaseUrl: 'postgres://user:pass@localhost:5432/tokencia',
       groqApiKey: 'gsk_test',
       env: { CLEANUP_MODE: 'bogus' },
     });

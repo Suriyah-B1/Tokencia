@@ -6,7 +6,6 @@ export interface ConfigValidationResult {
 export interface ValidationInputs {
   isProd: boolean;
   env: Record<string, string | undefined>;
-  apiToken: string;
   previewTokenSecret: string;
   redisUrl: string;
   databaseUrl: string;
@@ -51,9 +50,6 @@ export function validateConfig(inputs: ValidationInputs): ConfigValidationResult
   const { isProd, env } = inputs;
   const fail = (msg: string) => (isProd ? errors.push(msg) : warnings.push(msg));
 
-  if (inputs.apiToken.length < MIN_SECRET_LENGTH) {
-    fail(`API_TOKEN must be at least ${MIN_SECRET_LENGTH} characters (currently ${inputs.apiToken.length})`);
-  }
   if (inputs.previewTokenSecret.length < MIN_SECRET_LENGTH) {
     fail(`PREVIEW_TOKEN_SECRET must be at least ${MIN_SECRET_LENGTH} characters (currently ${inputs.previewTokenSecret.length})`);
   }

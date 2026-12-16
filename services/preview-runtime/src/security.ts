@@ -2,16 +2,33 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { AppError } from './errors';
 import { config } from './config';
+import { ApiKeyService } from './api-key.service';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  canActivate(ctx: ExecutionContext): boolean {
+  constructor(private readonly apiKeys: ApiKeyService) {}
+
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest();
-    const header = req.headers['x-api-key'] || (req.headers['authorization'] || '').replace(/^Bearer\s+/i, '');
-    if (!header || header !== config.apiToken) throw new AppError('UNAUTHORIZED', 401, 'Invalid API credentials');
-    const tenantId = String(req.headers['x-tenant-id'] || 'default');
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(tenantId)) throw new AppError('INVALID_TENANT', 400, 'Invalid x-tenant-id');
-    req.tenantId = tenantId;
+
+    let key = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '';
+    if (!key) {
+      const auth = typeof req.headers['authorization'] === 'string' ? req.headers['authorization'] : '';
+      key = auth.replace(/^Bearer\s+/i, '').trim();
+    }
+    if (!key) {
+      throw new AppError('UNAUTHORIZED', 401, 'Missing API key');
+    }
+
+    const authenticated = await this.apiKeys.authenticate(key);
+    if (!authenticated) {
+      throw new AppError('UNAUTHORIZED', 401, 'Invalid API key');
+    }
+
+    // Tenant comes from the DB — never from client headers.
+    req.tenantId = authenticated.tenantId;
+    req.apiKeyId = authenticated.id;
+    req.apiKeyPrefix = authenticated.keyPrefix;
     return true;
   }
 }
