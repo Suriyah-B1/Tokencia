@@ -86,6 +86,11 @@ export const config = {
   cleanupJobAttempts: int(process.env.CLEANUP_JOB_ATTEMPTS, 3, 1),
   cleanupRetentionSuccess: int(process.env.CLEANUP_RETENTION_SUCCESS, 50, 1),
   cleanupRetentionFailed: int(process.env.CLEANUP_RETENTION_FAILED, 100, 1),
+    // Rate limits + token budgets
+  maxSessionsPerHourPerTenant: int(process.env.MAX_SESSIONS_PER_HOUR_PER_TENANT, 30, 1),
+  maxRepairsPerHourPerTenant: int(process.env.MAX_REPAIRS_PER_HOUR_PER_TENANT, 10, 1),
+  maxRequestsPerMinutePerTenant: int(process.env.MAX_REQUESTS_PER_MINUTE_PER_TENANT, 120, 1),
+  maxTokensPerDayPerTenant: int(process.env.MAX_TOKENS_PER_DAY_PER_TENANT, 500_000, 1000),
 };
 
 const validation = validateConfig({

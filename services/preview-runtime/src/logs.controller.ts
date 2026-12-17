@@ -2,8 +2,9 @@ import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from './security';
 import { LogsService } from './logs.service';
 import { AppError } from './errors';
+import { RateLimitGuard } from './rate-limit.guard';
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 @Controller('sessions')
 export class LogsController {
   constructor(private readonly logs: LogsService) {}

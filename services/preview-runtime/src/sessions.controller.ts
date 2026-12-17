@@ -6,6 +6,8 @@ import { AppError } from './errors';
 import { config } from './config';
 import { evaluatePreviewGate } from './preview-gate';
 import type { SessionRecord } from './session.store';
+import { RateLimitGuard } from './rate-limit.guard';
+import { RateLimit } from './rate-limit.decorator';
 
 type WebPreviewReason = 'validation_blocked' | 'no_preview_url' | 'non_https_url' | null;
 
@@ -15,12 +17,13 @@ interface WebPreviewState {
   reason: WebPreviewReason;
 }
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 @Controller('sessions')
 export class SessionsController {
   constructor(private readonly sessions: SessionsService) {}
 
   @Post()
+  @RateLimit('session_create')
   async create(@Body() body: { files?: Record<string, string>; idempotencyKey?: string }, @Query() _q: any, @Req() req: any) {
     const tenantId = (req as any)?.tenantId || 'default';
     const s = await this.sessions.create(tenantId, body?.files, body?.idempotencyKey);

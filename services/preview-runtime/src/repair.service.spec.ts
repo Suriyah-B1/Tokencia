@@ -3,6 +3,7 @@ import { RepairService } from './repair.service';
 import { SessionStore } from './session.store';
 import { ValidationService } from './validation.service';
 import { LLM_PROVIDER } from './llm.token';
+import { TokenBudgetService } from './token-budget.service';
 import { AppError } from './errors';
 import * as e2b from 'e2b';
 import type { ValidationResult } from './validation.service';
@@ -99,12 +100,19 @@ describe('RepairService', () => {
   let store: { get: jest.Mock; update: jest.Mock };
   let validation: { validate: jest.Mock };
   let llm: { name: string; proposePatch: jest.Mock };
+  let tokenBudget: { checkAllowed: jest.Mock; recordUsage: jest.Mock };
   let sbx: FakeSandbox;
 
   beforeEach(async () => {
     store = { get: jest.fn(), update: jest.fn().mockResolvedValue(null) };
     validation = { validate: jest.fn() };
     llm = { name: 'groq', proposePatch: jest.fn() };
+    tokenBudget = {
+      checkAllowed: jest
+        .fn()
+        .mockResolvedValue({ allowed: true, used: 0, limit: 500_000, remaining: 500_000 }),
+      recordUsage: jest.fn().mockResolvedValue(0),
+    };
 
     sbx = makeSandbox({
       [`${APP}/bad.ts`]: 'const x: number = "not a number";\n',
@@ -119,11 +127,14 @@ describe('RepairService', () => {
         { provide: SessionStore, useValue: store },
         { provide: ValidationService, useValue: validation },
         { provide: LLM_PROVIDER, useValue: llm },
+        { provide: TokenBudgetService, useValue: tokenBudget },
       ],
     }).compile();
 
     svc = mod.get(RepairService);
   });
+
+  // ── Session preconditions (unchanged) ────────────────────────────────
 
   it('404 when session missing', async () => {
     store.get.mockResolvedValue(null);
@@ -160,6 +171,7 @@ describe('RepairService', () => {
     expect(r.attempts).toEqual([]);
     expect(r.rolledBack).toBe(false);
     expect(llm.proposePatch).not.toHaveBeenCalled();
+    expect(tokenBudget.checkAllowed).not.toHaveBeenCalled();
   });
 
   it('baseline runnerError -> no LLM call and success false', async () => {
@@ -173,7 +185,10 @@ describe('RepairService', () => {
     expect(r.success).toBe(false);
     expect(r.attempts).toEqual([]);
     expect(llm.proposePatch).not.toHaveBeenCalled();
+    expect(tokenBudget.checkAllowed).not.toHaveBeenCalled();
   });
+
+  // ── Core repair loop (unchanged) ─────────────────────────────────────
 
   it('happy path: one Groq patch -> valid', async () => {
     store.get.mockResolvedValue(ready);
@@ -365,5 +380,138 @@ describe('RepairService', () => {
     const [a, b] = await Promise.all([p1, p2]);
     expect(a).toEqual(b);
     expect(validation.validate).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Token budget: 5 tests from the attachment ────────────────────────
+
+  it('throws 429 TOKEN_BUDGET_EXCEEDED before calling LLM when budget refused', async () => {
+    store.get.mockResolvedValue(ready);
+    validation.validate.mockResolvedValueOnce(makeValidation());
+    tokenBudget.checkAllowed.mockResolvedValueOnce({
+      allowed: false,
+      used: 500_000,
+      limit: 500_000,
+      remaining: 0,
+    });
+
+    await expect(svc.repair('t1', SID)).rejects.toMatchObject({
+      code: 'TOKEN_BUDGET_EXCEEDED',
+      status: 429,
+    });
+    expect(llm.proposePatch).not.toHaveBeenCalled();
+    expect(sbx.files.write).not.toHaveBeenCalled();
+  });
+
+  it('rolls back and throws TOKEN_BUDGET_EXCEEDED when budget exhausted mid-loop', async () => {
+    store.get.mockResolvedValue(ready);
+    validation.validate
+      .mockResolvedValueOnce(makeValidation()) // baseline
+      .mockResolvedValueOnce(makeValidation()) // attempt 1 → still invalid
+      .mockResolvedValueOnce(makeValidation()); // post-rollback revalidate
+    tokenBudget.checkAllowed
+      .mockResolvedValueOnce({ allowed: true, used: 0, limit: 500_000, remaining: 500_000 })
+      .mockResolvedValueOnce({ allowed: false, used: 500_000, limit: 500_000, remaining: 0 });
+    llm.proposePatch.mockResolvedValueOnce({
+      files: { 'bad.ts': 'const x: number = 5;' },
+      usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+    });
+
+    await expect(svc.repair('t1', SID)).rejects.toMatchObject({
+      code: 'TOKEN_BUDGET_EXCEEDED',
+      status: 429,
+    });
+
+    // LLM was called once (attempt 1), then budget blocked attempt 2
+    expect(llm.proposePatch).toHaveBeenCalledTimes(1);
+    // Apply happened for attempt 1, then rollback for the original content
+    const writes = (sbx.files.write as jest.Mock).mock.calls.filter(
+      (c) => c[0] === `${APP}/bad.ts`,
+    );
+    expect(writes.length).toBeGreaterThanOrEqual(2);
+    const lastWrite = writes[writes.length - 1];
+    expect(lastWrite?.[1]).toBe('const x: number = "not a number";\n');
+  });
+
+  it('happy path records LLM token usage', async () => {
+    store.get.mockResolvedValue(ready);
+    validation.validate.mockResolvedValueOnce(makeValidation()).mockResolvedValueOnce(validV);
+    llm.proposePatch.mockResolvedValueOnce({
+      files: { 'bad.ts': 'const x: number = 5;' },
+      usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+    });
+
+    const r = await svc.repair('t1', SID);
+
+    expect(r.success).toBe(true);
+    expect(tokenBudget.recordUsage).toHaveBeenCalledWith('t1', 150);
+  });
+
+  it('skips usage recording when LLM reports zero tokens', async () => {
+    store.get.mockResolvedValue(ready);
+    validation.validate.mockResolvedValueOnce(makeValidation()).mockResolvedValueOnce(validV);
+    llm.proposePatch.mockResolvedValueOnce({
+      files: { 'bad.ts': 'const x: number = 5;' },
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+    });
+
+    await svc.repair('t1', SID);
+
+    expect(tokenBudget.recordUsage).not.toHaveBeenCalled();
+  });
+
+  it('records usage even when no patch proposed', async () => {
+    store.get.mockResolvedValue(ready);
+    validation.validate.mockResolvedValueOnce(makeValidation());
+    llm.proposePatch.mockResolvedValueOnce({
+      files: {},
+      usage: { promptTokens: 50, completionTokens: 20, totalTokens: 70 },
+    });
+
+    const r = await svc.repair('t1', SID);
+
+    expect(r.success).toBe(false);
+    expect(tokenBudget.recordUsage).toHaveBeenCalledWith('t1', 70);
+  });
+
+  // ── Token budget: 2 hardening tests (fail-closed on DB errors) ───────
+
+  it('fails closed with 503 when checkAllowed throws (DB error)', async () => {
+    store.get.mockResolvedValue(ready);
+    validation.validate.mockResolvedValueOnce(makeValidation());
+    tokenBudget.checkAllowed.mockRejectedValueOnce(new Error('connection refused'));
+
+    await expect(svc.repair('t1', SID)).rejects.toMatchObject({
+      code: 'TOKEN_BUDGET_UNAVAILABLE',
+      status: 503,
+    });
+
+    // No LLM call, no writes
+    expect(llm.proposePatch).not.toHaveBeenCalled();
+    expect(sbx.files.write).not.toHaveBeenCalled();
+  });
+
+  it('fails closed with 503 when recordUsage throws after LLM call', async () => {
+    store.get.mockResolvedValue(ready);
+    validation.validate.mockResolvedValueOnce(makeValidation());
+    tokenBudget.checkAllowed.mockResolvedValueOnce({
+      allowed: true,
+      used: 0,
+      limit: 500_000,
+      remaining: 500_000,
+    });
+    llm.proposePatch.mockResolvedValueOnce({
+      files: { 'bad.ts': 'const x: number = 5;' },
+      usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+    });
+    tokenBudget.recordUsage.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(svc.repair('t1', SID)).rejects.toMatchObject({
+      code: 'TOKEN_RECORDING_UNAVAILABLE',
+      status: 503,
+    });
+
+    // LLM was called (tokens spent), but apply was blocked
+    expect(llm.proposePatch).toHaveBeenCalledTimes(1);
+    expect(sbx.files.write).not.toHaveBeenCalled();
   });
 });

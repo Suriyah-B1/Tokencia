@@ -10,6 +10,9 @@ import { LogsController } from './logs.controller';
 import { LogsService } from './logs.service';
 import { ValidationController } from './validation.controller';
 import { ValidationService } from './validation.service';
+import { RateLimitService } from './rate-limit.service';
+import { RateLimitGuard } from './rate-limit.guard';
+import { TokenBudgetService } from './token-budget.service';
 import { RepairController } from './repair.controller';
 import { RepairService } from './repair.service';
 import { LLM_PROVIDER, GroqLlmProvider } from './llm-provider';
@@ -65,6 +68,9 @@ export class GlobalErrorFilter implements ExceptionFilter {
     ValidationService,
     RepairService,
     StartupChecksService,
+    RateLimitService,
+    RateLimitGuard,
+    TokenBudgetService,
     { provide: LLM_PROVIDER, useFactory: () => new GroqLlmProvider(config) },
     { provide: APP_FILTER, useClass: GlobalErrorFilter },
   ],

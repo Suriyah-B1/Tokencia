@@ -15,6 +15,7 @@ import { redactSecrets, stripAnsi } from './log-parser';
 import { LLM_PROVIDER } from './llm.token';
 import { computeDiff } from './patch-diff';
 import type { ValidationResult } from './validation.service';
+import { TokenBudgetService } from './token-budget.service';
 import type { TscDiagnostic, ValidationSummary } from './validation.types';
 import type {
   DiffEntry,
@@ -33,6 +34,20 @@ const LOGS_TAIL_LINES = 100;
 const MAX_PATCH_FILE_BYTES = 512 * 1024;
 const MAX_PATCH_TOTAL_BYTES = 2 * 1024 * 1024;
 
+/**
+ * Conservative per-attempt token estimate passed to TokenBudgetService.checkAllowed.
+ * The actual usage reported by Groq (proposal.usage.totalTokens) is what
+ * recordUsage charges — the estimate only gates whether we're allowed to try.
+ */
+const REPAIR_ESTIMATE_TOKENS = 4_000;
+
+function nextUtcMidnight(): Date {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+  );
+}
+
 @Injectable()
 export class RepairService {
   private readonly logger = new Logger(RepairService.name);
@@ -42,6 +57,7 @@ export class RepairService {
     private readonly store: SessionStore,
     private readonly validation: ValidationService,
     @Inject(LLM_PROVIDER) private readonly llm: LlmProvider,
+    private readonly tokenBudget: TokenBudgetService,
   ) {}
 
   async repair(
@@ -158,6 +174,9 @@ export class RepairService {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const attemptStart = Date.now();
 
+      // ─── Token budget gate (fail closed) ────────────────────────────
+      await this.enforceBudget(tenantId, sessionId, attempt, sbx, originalSnapshot);
+
       const collected = await this.collectFiles(sbx, currentValidation.diagnostics);
       const filesForLlm = collected.files;
       const providedPaths = collected.providedPaths;
@@ -207,6 +226,29 @@ export class RepairService {
         break;
       }
 
+      // ─── Token budget record (fail closed) ──────────────────────────
+      // Tokens were spent at Groq even if the patch is rejected. Record the
+      // actual usage BEFORE any path/size/validation gate so we never leak spend.
+      // Zero-usage (or missing usage) is skipped per the design contract.
+      const tokensUsed = this.extractTokensUsed(proposal);
+      if (tokensUsed > 0) {
+        try {
+          await this.tokenBudget.recordUsage(tenantId, tokensUsed);
+        } catch (e: any) {
+          const msg = String(e?.message || e);
+          this.logger.error(
+            `[${sessionId}] recordUsage failed on attempt ${attempt} (tokens=${tokensUsed}): ${msg}`,
+          );
+          await this.rollbackForFatal(sbx, tenantId, sessionId, originalSnapshot);
+          throw new AppError(
+            'TOKEN_RECORDING_UNAVAILABLE',
+            503,
+            'failed to record token usage; repair aborted',
+            true,
+          );
+        }
+      }
+
       // Normalize proposed paths and reject collisions / non-strings.
       const proposedFiles: Record<string, string> = {};
       let normalizeInvalid = false;
@@ -247,7 +289,10 @@ export class RepairService {
       };
 
       if (normalizeInvalid) {
-        attemptError('invalid_patch_path', 'patch proposal contained invalid paths or duplicate normalized paths');
+        attemptError(
+          'invalid_patch_path',
+          'patch proposal contained invalid paths or duplicate normalized paths',
+        );
         break;
       }
 
@@ -310,7 +355,10 @@ export class RepairService {
 
       if (readFailed) break;
       if (rejectReason) {
-        attemptError(rejectReason, `model proposed editing a file that was not provided in full: ${rejectReason}`);
+        attemptError(
+          rejectReason,
+          `model proposed editing a file that was not provided in full: ${rejectReason}`,
+        );
         break;
       }
 
@@ -398,6 +446,86 @@ export class RepairService {
     }
 
     return this.finish(sessionId, success, attempts, currentValidation, rolledBack, started);
+  }
+
+  /**
+   * Throws 429 TOKEN_BUDGET_EXCEEDED (or 503 TOKEN_BUDGET_UNAVAILABLE) before
+   * the LLM call. Rolls back any prior attempts and revalidates before throwing
+   * so the sandbox is not left half-patched.
+   */
+  private async enforceBudget(
+    tenantId: string,
+    sessionId: string,
+    attempt: number,
+    sbx: Sandbox,
+    originalSnapshot: Record<string, string | null>,
+  ): Promise<void> {
+    let check: { allowed: boolean; used: number; limit: number; remaining: number };
+    try {
+      check = await this.tokenBudget.checkAllowed(tenantId, REPAIR_ESTIMATE_TOKENS);
+    } catch (e: any) {
+      const msg = String(e?.message || e);
+      this.logger.error(`[${sessionId}] checkAllowed failed on attempt ${attempt}: ${msg}`);
+      await this.rollbackForFatal(sbx, tenantId, sessionId, originalSnapshot);
+      throw new AppError(
+        'TOKEN_BUDGET_UNAVAILABLE',
+        503,
+        'token budget check unavailable; repair aborted',
+        true,
+      );
+    }
+
+    if (!check.allowed) {
+      const resetsAt = nextUtcMidnight();
+      this.logger.warn(
+        `[${sessionId}] token budget exhausted on attempt ${attempt}: ` +
+          `used=${check.used}/${check.limit} resetsAt=${resetsAt.toISOString()}`,
+      );
+      await this.rollbackForFatal(sbx, tenantId, sessionId, originalSnapshot);
+      throw new AppError(
+        'TOKEN_BUDGET_EXCEEDED',
+        429,
+        'Daily LLM token budget exceeded',
+        false,
+        {
+          used: check.used,
+          limit: check.limit,
+          remaining: check.remaining,
+          resetsAt: resetsAt.toISOString(),
+        },
+      );
+    }
+  }
+
+  /**
+   * Roll back any snapshot entries, revalidate, and increment the rollback
+   * counter. Never throws — used right before a fatal throw so the original
+   * error is preserved even if rollback itself fails.
+   */
+  private async rollbackForFatal(
+    sbx: Sandbox,
+    tenantId: string,
+    sessionId: string,
+    originalSnapshot: Record<string, string | null>,
+  ): Promise<void> {
+    if (Object.keys(originalSnapshot).length === 0) return;
+    try {
+      await this.rollback(sbx, originalSnapshot);
+      repairRollbacks.add(1);
+    } catch (e: any) {
+      this.logger.error(`[${sessionId}] fatal-path rollback failed: ${e?.message}`);
+    }
+    try {
+      await this.validation.validate(tenantId, sessionId);
+    } catch (e: any) {
+      this.logger.warn(`[${sessionId}] post-rollback validate failed: ${e?.message}`);
+    }
+  }
+
+  private extractTokensUsed(proposal: PatchProposal | undefined): number {
+    const total = proposal?.usage?.totalTokens;
+    if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0) return 0;
+    return total;
   }
 
   private async finish(

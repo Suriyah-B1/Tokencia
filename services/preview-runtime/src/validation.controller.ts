@@ -2,8 +2,9 @@ import { Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/commo
 import { AuthGuard } from './security';
 import { ValidationService } from './validation.service';
 import { AppError } from './errors';
+import { RateLimitGuard } from './rate-limit.guard';
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 @Controller('sessions')
 export class ValidationController {
   constructor(private readonly validation: ValidationService) {}

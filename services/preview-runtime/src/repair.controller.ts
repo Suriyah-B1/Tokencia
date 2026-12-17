@@ -3,14 +3,17 @@ import { AuthGuard } from './security';
 import { RepairService } from './repair.service';
 import { AppError } from './errors';
 import type { RepairOptions } from './repair.types';
+import { RateLimitGuard } from './rate-limit.guard';
+import { RateLimit } from './rate-limit.decorator';
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 @Controller('sessions')
 export class RepairController {
   constructor(private readonly repair: RepairService) {}
 
   @Post(':id/repair')
   @HttpCode(200)
+  @RateLimit('repair')
   async repairSession(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     if (!/^[0-9a-fA-F-]{36}$/.test(id)) {
       throw new AppError('INVALID_SESSION_ID', 400, 'invalid session id');
