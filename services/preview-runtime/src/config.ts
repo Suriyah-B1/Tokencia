@@ -80,13 +80,33 @@ export const config = {
   repairMaxFileChars: int(process.env.REPAIR_MAX_FILE_CHARS, 60_000, 1_000),
   repairMaxTotalInputChars: int(process.env.REPAIR_MAX_TOTAL_INPUT_CHARS, 300_000, 10_000),
 
+  // ─── Session mutation locks (5e) ───────────────────────────────────────
+  // TTL INVARIANT — see LockService docblock:
+  //   repairLockTtlMs > (CONNECT_RETRIES * CONNECT_BACKOFF_MS)
+  //                   + initialValidateMs
+  //                   + repairHardMaxAttempts * (budgetCheck + collectFiles
+  //                                              + llmCall + apply + validate)
+  //                   + postRollbackValidateMs
+  //
+  // With defaults (5 attempts, llmTimeoutMs=60s, tsc ~10s/run) worst-case
+  // wall-clock is ~5 min. 600s covers it with margin. If you raise
+  // repairHardMaxAttempts, use a slower model, or grow repo size, re-verify
+  // this invariant before shipping — an early expiry lets a second replica
+  // acquire the lock while the first is still working, defeating the mutex.
+  //
+  // validateLockTtlMs is shorter: single tsc run + sandbox connect overhead
+  // (~60s worst case). 90s covers it.
+  repairLockTtlMs: int(process.env.REPAIR_LOCK_TTL_MS, 600_000, 1_000),
+  validateLockTtlMs: int(process.env.VALIDATE_LOCK_TTL_MS, 90_000, 1_000),
+
   cleanupMode: resolveCleanupMode(process.env.CLEANUP_MODE, Boolean(redisUrl)),
   cleanupIntervalSeconds: int(process.env.CLEANUP_INTERVAL_SECONDS, 60, 5),
   cleanupWorkerConcurrency: int(process.env.CLEANUP_WORKER_CONCURRENCY, 1, 1),
   cleanupJobAttempts: int(process.env.CLEANUP_JOB_ATTEMPTS, 3, 1),
   cleanupRetentionSuccess: int(process.env.CLEANUP_RETENTION_SUCCESS, 50, 1),
   cleanupRetentionFailed: int(process.env.CLEANUP_RETENTION_FAILED, 100, 1),
-    // Rate limits + token budgets
+
+  // Rate limits + token budgets (5d)
   maxSessionsPerHourPerTenant: int(process.env.MAX_SESSIONS_PER_HOUR_PER_TENANT, 30, 1),
   maxRepairsPerHourPerTenant: int(process.env.MAX_REPAIRS_PER_HOUR_PER_TENANT, 10, 1),
   maxRequestsPerMinutePerTenant: int(process.env.MAX_REQUESTS_PER_MINUTE_PER_TENANT, 120, 1),

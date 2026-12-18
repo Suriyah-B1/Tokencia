@@ -5,6 +5,7 @@
   "main": "index.js",
 "scripts": {
   "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
+  "test:live": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand --testMatch='**/*.live.ts'",
   "start": "ts-node src/main.ts",
   "build": "tsc",
   "typecheck": "tsc --noEmit",

@@ -15,6 +15,7 @@ import { RateLimitGuard } from './rate-limit.guard';
 import { TokenBudgetService } from './token-budget.service';
 import { RepairController } from './repair.controller';
 import { RepairService } from './repair.service';
+import { LockService } from './lock.service';
 import { LLM_PROVIDER, GroqLlmProvider } from './llm-provider';
 import { StartupChecksService } from './startup-checks.service';
 import { DatabaseService } from './database.service';
@@ -67,6 +68,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
     ReconcilerService,
     ValidationService,
     RepairService,
+    LockService,
     StartupChecksService,
     RateLimitService,
     RateLimitGuard,

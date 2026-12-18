@@ -1,4 +1,6 @@
 export class AppError extends Error {
+  public readonly meta: unknown;
+
   constructor(
     public readonly code: string,
     public readonly status: number,
@@ -7,5 +9,6 @@ export class AppError extends Error {
     public readonly details?: unknown
   ) {
     super(message);
+    this.meta = details;
   }
 }

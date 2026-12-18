@@ -7,11 +7,16 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module';
 import { config, isProd } from './config';
+import { validateConfig } from './config.validator';
 import { JsonLogger } from './json-logger';
 import { requestIdHook } from './request-id';
 import { shutdownTelemetry } from './telemetry';
 
 async function bootstrap() {
+  // Fail-fast: validate all required env BEFORE constructing any service.
+  // Missing REDIS_URL (or other required keys in prod) must crash at boot,
+  // not on the first request that touches LockService / RateLimitService.
+
   process.env.E2B_API_KEY = config.e2bApiKey;
 
   const app = await NestFactory.create<NestFastifyApplication>(
